@@ -123,11 +123,18 @@ namespace screenzap
         private readonly List<AnnotationShape> annotationShapes = new List<AnnotationShape>();
         private bool isDrawingAnnotation;
         private AnnotationShape? workingAnnotation;
-        // Multi-selection: selectedShapes is the source of truth, selectedAnnotation mirrors
-        // selectedShapes.LastOrDefault() to keep the ~30 existing single-target read sites
-        // working without churn. All writes go through SelectAnnotation / SyncSelectedAnnotation.
-        private readonly List<AnnotationShape> selectedShapes = new List<AnnotationShape>();
-        private AnnotationShape? selectedAnnotation;
+        // Selection has ONE home: each shape's Selected flag. The list and the primary below are
+        // derived views over the live shapes, never stored copies. A separately kept list had to
+        // be patched by every path that removes a shape (delete, undo, crop, a discarded draft,
+        // a document load), and each one that forgot left a "selected" shape that was no longer
+        // on the canvas, so Escape and empty clicks had nothing they could clear. Whatever
+        // leaves annotationShapes now leaves the selection with it. Writes go through
+        // SelectAnnotation.
+        private List<AnnotationShape> selectedShapes => annotationShapes.Where(a => a.Selected).ToList();
+        // The most recently picked shape, for the single-target paths (handles, inspector).
+        // Only a hint: it counts while it is still selected and on the canvas.
+        private AnnotationShape? primaryShape;
+        private AnnotationShape? selectedAnnotation => primaryShape is { Selected: true } primary && annotationShapes.Contains(primary) ? primary : annotationShapes.LastOrDefault(a => a.Selected);
         private AnnotationShape? hoveredAnnotation;
         private AnnotationHandle activeAnnotationHandle = AnnotationHandle.None;
         private AnnotationHandle hoveredAnnotationHandle = AnnotationHandle.None;
@@ -233,52 +240,24 @@ namespace screenzap
                     return;
                 }
 
-                if (selectedShapes.Contains(target))
+                target.Selected = !target.Selected;
+                if (target.Selected)
                 {
-                    selectedShapes.Remove(target);
-                }
-                else
-                {
-                    selectedShapes.Add(target);
+                    primaryShape = target;
                 }
             }
             else
             {
-                selectedShapes.Clear();
-                if (target != null)
+                foreach (var annotation in annotationShapes)
                 {
-                    selectedShapes.Add(target);
+                    annotation.Selected = ReferenceEquals(annotation, target);
                 }
+
+                primaryShape = target;
             }
 
             SetHoveredAnnotationHandle(AnnotationHandle.None);
-            SyncSelectionFlagsFromList();
-            selectedAnnotation = selectedShapes.LastOrDefault();
             viewport?.Invalidate();
-        }
-
-        private void SyncSelectionFlagsFromList()
-        {
-            foreach (var annotation in annotationShapes)
-            {
-                annotation.Selected = selectedShapes.Contains(annotation);
-            }
-        }
-
-        private void SyncSelectedAnnotation()
-        {
-            // Rebuild selectedShapes from each shape's Selected flag (used after undo/redo
-            // or any code path that mutates annotationShapes wholesale).
-            selectedShapes.Clear();
-            foreach (var annotation in annotationShapes)
-            {
-                if (annotation.Selected)
-                {
-                    selectedShapes.Add(annotation);
-                }
-            }
-
-            selectedAnnotation = selectedShapes.LastOrDefault();
         }
 
         private void ToggleDrawingTool(DrawingTool tool)
@@ -288,22 +267,9 @@ namespace screenzap
                 return;
             }
 
-            // Deactivate text tool when switching to drawing tools
-            if (isTextToolActive)
-            {
-                FinalizeActiveTextAnnotation();
-                isTextToolActive = false;
-            }
-
-            if (activeDrawingTool == tool && !isDrawingAnnotation)
-            {
-                activeDrawingTool = DrawingTool.None;
-            }
-            else
-            {
-                activeDrawingTool = tool;
-            }
-
+            // One transition through SetActiveTool: it finalizes a text edit and cancels a
+            // draft on the way out, so there is nothing to tear down here first.
+            activeDrawingTool = activeDrawingTool == tool && !isDrawingAnnotation ? DrawingTool.None : tool;
             CancelAnnotationPreview();
         }
 
@@ -2313,8 +2279,6 @@ namespace screenzap
             {
                 annotationShapes.Add(annotation.Clone());
             }
-
-            SyncSelectedAnnotation();
         }
 
         private void ApplyCropToAnnotations(Point cropOrigin, Size newSize)
@@ -2385,7 +2349,6 @@ namespace screenzap
 
             annotationShapes.Clear();
             annotationShapes.AddRange(updated);
-            SyncSelectedAnnotation();
         }
 
         /// <summary>

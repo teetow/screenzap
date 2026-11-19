@@ -610,16 +610,25 @@ namespace screenzap
         private readonly List<TextAnnotation> textAnnotations = new List<TextAnnotation>();
         // isTextToolActive lives on ImageDocumentEditor.Tool.cs as a computed accessor.
         private TextAnnotation? activeTextAnnotation;
-        // Multi-selection: selectedTexts is the source of truth; selectedTextAnnotation
-        // mirrors selectedTexts.LastOrDefault() for legacy single-target read sites.
-        private readonly List<TextAnnotation> selectedTexts = new List<TextAnnotation>();
-        private TextAnnotation? selectedTextAnnotation;
+        // Same model as shapes (see selectedShapes): each text's Selected flag is the only
+        // record of selection, and these are derived views. An empty text box discarded at the
+        // end of its edit session used to stay in a separate selection list, invisible but
+        // "selected", holding the inspector open and eating the next Escape.
+        private List<TextAnnotation> selectedTexts => textAnnotations.Where(t => t.Selected).ToList();
+        private TextAnnotation? primaryText;
+        private TextAnnotation? selectedTextAnnotation => primaryText is { Selected: true } primary && textAnnotations.Contains(primary) ? primary : textAnnotations.LastOrDefault(t => t.Selected);
         private TextAnnotation? hoveredTextAnnotation;
         private Point textDragOriginPixel;
         private bool isTextAnnotationDragging;
         private List<TextAnnotation>? textAnnotationSnapshotBeforeEdit;
         private bool textAnnotationChangedDuringDrag;
-        private bool textToolbarInputMode;
+        // The edit session that focus moving to the inspector suspended, so the next canvas click
+        // resumes typing instead of starting a new box. It belongs to that session and dies with
+        // it. It used to be a bare flag set on ANY focus loss while a text was merely selected
+        // and never cleared, after which every empty-canvas click was swallowed as a "resume"
+        // that did nothing: the text could not be deselected and no marquee could be drawn.
+        private TextAnnotation? suspendedTextEdit;
+        private bool HasSuspendedTextEdit => isTextToolActive && suspendedTextEdit != null && ReferenceEquals(suspendedTextEdit, activeTextAnnotation) && textAnnotations.Contains(suspendedTextEdit);
         // Text tool settings — initialised from persisted settings in InitializeTextToolbar
         private string textToolFontFamily = Properties.Settings.Default.textToolFontFamily;
         private string? textToolFontVariant = string.IsNullOrEmpty(Properties.Settings.Default.textToolFontVariant) ? null : Properties.Settings.Default.textToolFontVariant;
@@ -641,9 +650,8 @@ namespace screenzap
         private void SelectTextAnnotation(TextAnnotation? target, bool add = false)
         {
             if (target != null)
-                RecallTextStyle(target);
-            if (target != null)
             {
+                RecallTextStyle(target);
                 DeselectImageLayerIfAny();
             }
 
@@ -654,56 +662,31 @@ namespace screenzap
                     return;
                 }
 
-                if (selectedTexts.Contains(target))
+                target.Selected = !target.Selected;
+                if (target.Selected)
                 {
-                    selectedTexts.Remove(target);
-                }
-                else
-                {
-                    selectedTexts.Add(target);
+                    primaryText = target;
                 }
             }
             else
             {
-                selectedTexts.Clear();
-                if (target != null)
+                foreach (var annotation in textAnnotations)
                 {
-                    selectedTexts.Add(target);
+                    annotation.Selected = ReferenceEquals(annotation, target);
                 }
+
+                primaryText = target;
             }
 
             foreach (var annotation in textAnnotations)
             {
-                bool inSelection = selectedTexts.Contains(annotation);
-                annotation.Selected = inSelection;
-                if (!inSelection)
+                if (!annotation.Selected)
                 {
                     annotation.IsEditing = false;
                 }
             }
 
-            selectedTextAnnotation = selectedTexts.LastOrDefault();
-            if (selectedTextAnnotation != null)
-            {
-            }
-
             viewport?.Invalidate();
-        }
-
-        private void SyncSelectedTextAnnotation()
-        {
-            // Rebuild selectedTexts from each annotation's Selected flag (used after
-            // undo/redo or any code path that mutates textAnnotations wholesale).
-            selectedTexts.Clear();
-            foreach (var annotation in textAnnotations)
-            {
-                if (annotation.Selected)
-                {
-                    selectedTexts.Add(annotation);
-                }
-            }
-
-            selectedTextAnnotation = selectedTexts.LastOrDefault();
         }
 
         private void ResolveTextFont(string fontFamily, out string baseFamily, out string? variantFullName, out string? variantDisplayName)
@@ -736,18 +719,9 @@ namespace screenzap
                 return;
             }
 
-            // Deactivate other tools
-            if (activeDrawingTool != DrawingTool.None)
-            {
-                activeDrawingTool = DrawingTool.None;
-                CancelAnnotationPreview();
-            }
-
-            isTextToolActive = !isTextToolActive;
-            if (!isTextToolActive)
-            {
-                FinalizeActiveTextAnnotation();
-            }
+            // SetActiveTool tears down whichever tool was engaged (and finalizes the edit when
+            // this toggles the text tool off), so this is a single transition.
+            SetActiveTool(isTextToolActive ? ActiveTool.None : ActiveTool.Text);
         }
 
         private void CancelTextEditing()
@@ -763,6 +737,7 @@ namespace screenzap
             }
 
             activeTextAnnotation = null;
+            suspendedTextEdit = null;
             isTextAnnotationDragging = false;
             textAnnotationSnapshotBeforeEdit = null;
             textAnnotationChangedDuringDrag = false;
@@ -785,6 +760,7 @@ namespace screenzap
             }
 
             activeTextAnnotation = null;
+            suspendedTextEdit = null;
             viewport?.Invalidate();
         }
 
@@ -1044,7 +1020,7 @@ namespace screenzap
                 return false;
             }
 
-            bool resumingFromToolbarInput = textToolbarInputMode && selectedTextAnnotation != null;
+            bool resumingFromToolbarInput = HasSuspendedTextEdit;
             // Check if clicking on existing text annotation (works even when tool isn't active)
             var hit = HitTestTextAnnotation(pixelPoint, formPoint);
             if (hit != null)
@@ -1349,7 +1325,7 @@ namespace screenzap
                 return;
             }
 
-            textToolbarInputMode = false;
+            suspendedTextEdit = null;
             RequestCanvasFocus();
             activeTextAnnotation = selectedTextAnnotation;
             EnterTextEditMode(activeTextAnnotation, moveCaretToEnd: false);
@@ -1446,12 +1422,15 @@ namespace screenzap
         private bool IsCanvasTextInputContext() => true;
         private void SuspendTextEditingForUiFocus()
         {
-            textToolbarInputMode = selectedTextAnnotation != null;
+            // Only a live edit is suspended. A text that is merely selected has no session to
+            // come back to, and focus visiting the inspector must not change what the next
+            // canvas click does.
             if (activeTextAnnotation?.IsEditing != true)
             {
                 return;
             }
 
+            suspendedTextEdit = activeTextAnnotation;
             CommitTextAnnotationUndo();
             activeTextAnnotation.IsEditing = false;
             activeTextAnnotation.SelectionAnchor = null;
@@ -1485,8 +1464,6 @@ namespace screenzap
                 {
                     var before = CloneTextAnnotations();
                     textAnnotations.Remove(selectedTextAnnotation);
-                    selectedTexts.Remove(selectedTextAnnotation);
-                    selectedTextAnnotation = selectedTexts.LastOrDefault();
                     activeTextAnnotation = null;
                     var after = CloneTextAnnotations();
                     PushTextUndoStep(before, after);
@@ -1758,14 +1735,13 @@ namespace screenzap
             }
 
             activeTextAnnotation = null;
+            suspendedTextEdit = null;
             textAnnotationSnapshotBeforeEdit = null;
             textAnnotations.Clear();
             foreach (var annotation in source)
             {
                 textAnnotations.Add(annotation.Clone());
             }
-
-            SyncSelectedTextAnnotation();
         }
 
         private void ApplyCropToTextAnnotations(Point cropOrigin, Size newSize)
@@ -1790,13 +1766,12 @@ namespace screenzap
 
             textAnnotations.Clear();
             textAnnotations.AddRange(updated);
-            SyncSelectedTextAnnotation();
         }
 
         private void ReturnFocusToCanvas(bool resumeEditing = false)
         {
             if (!resumeEditing)
-                textToolbarInputMode = false;
+                suspendedTextEdit = null;
             RequestCanvasFocus();
             if (resumeEditing)
                 ResumeSelectedTextEditing();

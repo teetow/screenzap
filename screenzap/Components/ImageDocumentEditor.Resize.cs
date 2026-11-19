@@ -99,9 +99,6 @@ namespace screenzap
                 var frame = layer.Frame;
                 layer.Frame = new RectangleF(frame.X * scaleX, frame.Y * scaleY, frame.Width * scaleX, frame.Height * scaleY);
             }
-
-            SyncSelectedAnnotation();
-            SyncSelectedTextAnnotation();
         }
 
         private static Point ScalePoint(Point point, float scaleX, float scaleY)

@@ -221,27 +221,36 @@ namespace screenzap
             LogViewportDebug($"LoadImage: About to call ResetZoom");
             ResetZoom();
             LogViewportDebug($"LoadImage: After ResetZoom, panOffset={viewport.Metrics.PanOffset}");
+            // Selection is derived from the objects (see selectedShapes), so clearing the
+            // collections clears it too; only the primary hints and hover are kept separately.
             annotationShapes.Clear();
             workingAnnotation = null;
-            selectedAnnotation = null;
+            primaryShape = null;
+            hoveredAnnotation = null;
+            hoveredAnnotationHandle = AnnotationHandle.None;
             activeAnnotationHandle = AnnotationHandle.None;
             annotationSnapshotBeforeEdit = null;
             annotationChangedDuringDrag = false;
             isDrawingAnnotation = false;
-            activeDrawingTool = DrawingTool.None;
             annotationTranslateModeActive = false;
             annotationDraftAnchorPixel = Point.Empty;
             // Reset image layers (smart objects). Disposes owned bitmaps.
             ClearImageLayers();
-            // Reset text annotations
+            // Reset text annotations. The edit session is dropped, not finalized: its undo step
+            // would land on the stack of the document being replaced.
             textAnnotations.Clear();
             activeTextAnnotation = null;
-            selectedTexts.Clear();
-            selectedTextAnnotation = null;
-            isTextToolActive = false;
+            suspendedTextEdit = null;
+            primaryText = null;
+            hoveredTextAnnotation = null;
             textAnnotationSnapshotBeforeEdit = null;
             textAnnotationChangedDuringDrag = false;
             isTextAnnotationDragging = false;
+            isDrawingRubberBand = false;
+            rzMode = ResizeMode.None;
+            // A new document starts in Move mode whatever was engaged — through the one tool
+            // transition, so no tool (free rotate used to) survives into the next image.
+            SetActiveTool(ActiveTool.None);
             var replacementImage = new Bitmap(imgData);
             var oldImageSize = viewport.GetImagePixelSize();
             LogViewportDebug($"LoadImage: new image size={replacementImage.Size}, viewport.ClientSize={viewport.ClientSize}");
@@ -656,8 +665,6 @@ namespace screenzap
                 layer.Frame = frame;
             }
 
-            SyncSelectedAnnotation();
-            SyncSelectedTextAnnotation();
             var selectionAfter = Selection;
             var annotationStateAfter = CloneAnnotations();
             var textStateAfter = CloneTextAnnotations();
@@ -1249,9 +1256,19 @@ namespace screenzap
                     return;
                 }
 
+                if (isDrawingRubberBand)
+                {
+                    // In-flight marquee drag: abandon it and keep the previous marquee.
+                    isDrawingRubberBand = false;
+                    isMovingSelection = false;
+                    viewport.Invalidate();
+                    e.SuppressKeyPress = true;
+                    e.Handled = true;
+                    return;
+                }
+
                 if (isTextToolActive)
                 {
-                    FinalizeActiveTextAnnotation();
                     isTextToolActive = false;
                     viewport.Invalidate();
                     e.SuppressKeyPress = true;
@@ -1281,6 +1298,17 @@ namespace screenzap
 
                 if (DeselectImageLayerIfAny())
                 {
+                    e.SuppressKeyPress = true;
+                    e.Handled = true;
+                    return;
+                }
+
+                // The pixel marquee is a selection too, and the last thing on the ladder:
+                // objects go first because they sit on top of the pixels they would act on.
+                if (!Selection.IsEmpty)
+                {
+                    ClearSelection();
+                    viewport.Invalidate();
                     e.SuppressKeyPress = true;
                     e.Handled = true;
                     return;
@@ -1562,8 +1590,6 @@ namespace screenzap
                 annotation.Position = RotPoint(annotation.Position, height);
             }
 
-            SyncSelectedAnnotation();
-            SyncSelectedTextAnnotation();
             var selectionAfter = Selection;
             var annotationStateAfter = CloneAnnotations();
             PushUndoStep(Rectangle.Empty, beforeImage, new Bitmap(rotated), selectionBefore, selectionAfter, true, annotationStateBefore, annotationStateAfter);
@@ -1686,8 +1712,6 @@ namespace screenzap
                 }
             }
 
-            SyncSelectedAnnotation();
-            SyncSelectedTextAnnotation();
             var selectionAfter = Selection;
             var annotationStateAfter = CloneAnnotations();
             PushUndoStep(Rectangle.Empty, beforeImage, new Bitmap(flipped), selectionBefore, selectionAfter, true, annotationStateBefore, annotationStateAfter);

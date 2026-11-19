@@ -185,6 +185,12 @@ namespace screenzap
                 {
                     ClearAnnotationObjectSelection();
                 }
+
+                // Hover belongs to the pointer under the old tool. Modal tools skip the hover
+                // updates entirely, so a stale hover box would otherwise stay painted under them.
+                SetHoveredAnnotation(null);
+                SetHoveredAnnotationHandle(AnnotationHandle.None);
+                SetHoveredTextAnnotation(null);
             }
             finally
             {

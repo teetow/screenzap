@@ -113,7 +113,6 @@ public partial class ImageDocumentEditor
         {
             textAnnotationSnapshotBeforeEdit = null;
             FinalizeActiveTextAnnotation();
-            SyncSelectedTextAnnotation();
         }
         else
             SuspendTextEditingForUiFocus();

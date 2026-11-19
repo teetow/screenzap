@@ -679,6 +679,9 @@ namespace screenzap
             // into whatever the drag about to start does.
             EndAnnotationKeyTransform();
             EndLayerKeyTransform();
+            // Every left press decides afresh whether it grabbed a marquee grip.
+            if (e.Button == MouseButtons.Left)
+                rzMode = ResizeMode.None;
             if (isStraightenToolActive)
             {
                 if (e.Button == MouseButtons.Left)
@@ -772,6 +775,9 @@ namespace screenzap
             if (e.Button == MouseButtons.Left)
             {
                 rzMode = GetResizeMode(e.Location);
+                // Recorded for grips too: a press inside the marquee that never travels is a
+                // click, and a click dismisses the marquee wherever it lands (see mouse-up).
+                rubberBandStartClient = e.Location;
                 if (rzMode != ResizeMode.None)
                 {
                     SelectionGrabOrigin = Selection;
@@ -780,7 +786,6 @@ namespace screenzap
                 else
                 {
                     isDrawingRubberBand = true;
-                    rubberBandStartClient = e.Location;
                 }
             }
             else if (e.Button == MouseButtons.Middle)
@@ -1032,9 +1037,22 @@ namespace screenzap
 
             if (e.Button == MouseButtons.Left)
             {
+                // A click inside the marquee (no travel, no stamp/clone) dismisses it, the same
+                // as a click outside. Otherwise a marquee covering the whole canvas (Ctrl+A)
+                // could only be dropped by finding a sliver of viewport around the image.
+                bool clickedInsideMarquee = rzMode == ResizeMode.Move && !isCtrlStampingSelection && !isAltCloningSelection && Selection == SelectionGrabOrigin && Math.Abs(e.Location.X - rubberBandStartClient.X) < 4 && Math.Abs(e.Location.Y - rubberBandStartClient.Y) < 4;
                 EndSelectionStampGesture();
                 EndSelectionCloneGesture();
                 EndCtrlResizeGesture();
+                if (clickedInsideMarquee)
+                {
+                    ClearSelection();
+                    viewport.Invalidate();
+                }
+
+                // The grip a press picked belongs to that press only. Left set, a later left
+                // drag whose press was claimed by something else replayed this marquee move.
+                rzMode = ResizeMode.None;
             }
             else if (e.Button == MouseButtons.Middle)
             {
