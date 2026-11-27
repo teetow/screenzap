@@ -194,6 +194,84 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
+        public void DragInsideViewport_RotatesWhenHandleIsOffscreen()
+        {
+            StaTest.Run(() =>
+            {
+                using var editor = EditorFixture.WithCanvas(320, 240, viewportSize: new Size(320, 240));
+                editor.SurfaceSetZoom(2m);
+                editor.ActivateFreeRotateTool();
+                var handle = editor.TestImagePixelToClient(editor.TestFreeRotateHandleImagePoint);
+                Assert.False(new Rectangle(Point.Empty, editor.SurfaceViewportSize).Contains(handle));
+                var center = editor.TestImagePixelToClient(new Point(160, 120));
+                editor.SurfacePointer(0, new Point(center.X, center.Y - 60), MouseButtons.Left);
+                var end = new Point(center.X + 60, center.Y - 60);
+                editor.SurfacePointer(1, end, MouseButtons.Left);
+                editor.SurfacePointer(2, end, MouseButtons.Left);
+                Assert.Equal(45f, editor.SurfaceAngleValue, 2);
+            });
+        }
+
+        [Theory]
+        [InlineData(120)]
+        [InlineData(-120)]
+        public void Apply_ObtuseAngle_FitsEntireRotatedRectangle(int angle)
+        {
+            StaTest.Run(() =>
+            {
+                using var editor = PrepareEditor(11, 5);
+                editor.ActivateFreeRotateTool();
+                editor.SurfaceAngle(angle);
+                editor.SurfaceApplyTool(true);
+                Assert.Equal(new Size(10, 13), editor.SurfaceImageSize);
+            });
+        }
+
+        [Fact]
+        public void Apply_SelectionKeepsPreviewPixelsInUncoveredCorners()
+        {
+            StaTest.Run(() =>
+            {
+                var selection = new Rectangle(12, 12, 40, 40);
+                using var editor = EditorFixture.WithCanvas(64, 64, g =>
+                    g.FillRectangle(Brushes.Red, selection));
+                editor.SetSelectionForDiagnostics(selection);
+                editor.ActivateFreeRotateTool();
+                editor.SurfaceAngle(45);
+                using var preview = new Bitmap(editor.SurfaceViewportSize.Width, editor.SurfaceViewportSize.Height);
+                using (var g = Graphics.FromImage(preview))
+                    editor.RenderSurface(g);
+                var corner = new Point(selection.X + 3, selection.Y + 3);
+                var client = editor.TestImagePixelToClient(corner);
+                Assert.Equal(Color.Red.ToArgb(), preview.GetPixel(client.X, client.Y).ToArgb());
+                editor.SurfaceApplyTool(true);
+                using var result = editor.CloneBaseBitmapForTests()!;
+                Assert.Equal(Color.Red.ToArgb(), result.GetPixel(corner.X, corner.Y).ToArgb());
+                Assert.Equal(Color.White.ToArgb(), result.GetPixel(11, 20).ToArgb());
+            });
+        }
+
+        [Theory]
+        [InlineData(90, RotateFlipType.Rotate90FlipNone)]
+        [InlineData(-90, RotateFlipType.Rotate270FlipNone)]
+        [InlineData(180, RotateFlipType.Rotate180FlipNone)]
+        public void Apply_RightAngle_PreservesEveryEdgePixel(int angle, RotateFlipType expectedRotation)
+        {
+            StaTest.Run(() =>
+            {
+                using var editor = EditorFixture.WithCanvas(8, 5, g => g.FillRectangle(Brushes.Red, 0, 0, 1, 3));
+                using var expected = editor.CloneBaseBitmapForTests()!;
+                expected.RotateFlip(expectedRotation);
+                editor.TestApplyFreeRotateAngle(angle);
+                using var actual = editor.CloneBaseBitmapForTests()!;
+                Assert.Equal(expected.Size, actual.Size);
+                for (int y = 0; y < expected.Height; y++)
+                    for (int x = 0; x < expected.Width; x++)
+                        Assert.Equal(expected.GetPixel(x, y), actual.GetPixel(x, y));
+            });
+        }
+
+        [Fact]
         public void ActivateFreeRotateTool_DeactivatesOtherActiveTool()
         {
             StaTest.Run(() =>

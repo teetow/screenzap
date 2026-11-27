@@ -1,6 +1,5 @@
 using System;
 using System.Drawing;
-using System.Drawing.Imaging;
 using System.Windows.Forms;
 
 namespace screenzap
@@ -175,99 +174,6 @@ namespace screenzap
             UpdateStraightenDrag(clientPoint);
             isStraightenDragging = false;
             straightenDragCorner = -1;
-        }
-
-        /// <summary>
-        /// Rotates the current selection in place, or the whole image (expanding the canvas via
-        /// <see cref = "lib.ImageStraightener.RotateImage"/>) when no selection is active. Used by
-        /// the free-rotate tool (drag/typed angle).
-        /// </summary>
-        private void RotateEditorContentBy(double angleDegrees)
-        {
-            if (Math.Abs(angleDegrees) < 0.01 || !HasEditableImage || viewport.Image == null)
-            {
-                return;
-            }
-
-            if (!Selection.IsEmpty)
-            {
-                ApplyRotationToSelection(angleDegrees);
-                return;
-            }
-
-            var selectionBefore = Selection;
-            var beforeFullImage = new Bitmap(viewport.Image);
-            Bitmap? rotated = null;
-            try
-            {
-                rotated = lib.ImageStraightener.RotateImage(beforeFullImage, angleDegrees);
-                viewport.Image = new Bitmap(rotated);
-                PushUndoStep(Rectangle.Empty, beforeFullImage, new Bitmap(rotated), selectionBefore, Rectangle.Empty, true);
-                MarkDirtyAndNotify();
-                RecenterViewportAfterImageChange(resizeWindow: true);
-            }
-            catch
-            {
-                throw;
-            }
-        }
-
-        private void ApplyRotationToSelection(double correctionAngle)
-        {
-            if (viewport.Image == null)
-            {
-                return;
-            }
-
-            var clampedSelection = ClampToImage(Selection);
-            if (clampedSelection.Width <= 0 || clampedSelection.Height <= 0)
-            {
-                return;
-            }
-
-            var selectionBefore = Selection;
-            var before = CaptureRegion(clampedSelection);
-            if (before == null)
-            {
-                return;
-            }
-
-            Bitmap? rotated = null;
-            Bitmap? after = null;
-            try
-            {
-                rotated = lib.ImageStraightener.RotateImage(before, correctionAngle);
-                after = new Bitmap(before.Width, before.Height, PixelFormat.Format32bppArgb);
-                using (var gAfter = Graphics.FromImage(after))
-                {
-                    gAfter.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
-                    gAfter.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
-                    gAfter.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
-                    gAfter.DrawImage(before, new Rectangle(0, 0, before.Width, before.Height));
-                    int offsetX = (before.Width - rotated.Width) / 2;
-                    int offsetY = (before.Height - rotated.Height) / 2;
-                    gAfter.DrawImage(rotated, new Rectangle(offsetX, offsetY, rotated.Width, rotated.Height));
-                }
-
-                using (var g = Graphics.FromImage(viewport.Image))
-                {
-                    g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
-                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
-                    g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
-                    g.DrawImage(after, clampedSelection);
-                }
-
-                PushUndoStep(clampedSelection, before, after, selectionBefore, Selection);
-                MarkDirtyAndNotify();
-                viewport.Invalidate();
-            }
-            catch
-            {
-                throw;
-            }
-            finally
-            {
-            }
         }
 
         internal void DrawStraightenOverlay(Graphics g)

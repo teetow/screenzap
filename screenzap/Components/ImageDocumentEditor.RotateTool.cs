@@ -10,13 +10,12 @@ namespace screenzap
         // isFreeRotateToolActive lives on ImageDocumentEditor.Tool.cs as a computed accessor.
         private float freeRotateAngleDeg;
         private bool isFreeRotateDragging;
-        private Point freeRotateDragOriginPixel;
+        private Point freeRotateDragOriginClient;
         private float freeRotateDragStartAngleDeg;
         private Rectangle freeRotateTargetBounds;
         // Screen-space dimensions of the drag handle, constant regardless of zoom — mirrors
         // the image layer rotate handle's LayerHandleScreenSize/LayerRotationHandleScreenOffset.
         private const float FreeRotateHandleScreenOffset = 32f;
-        private const float FreeRotateHandleScreenSize = 10f;
         internal bool ActivateFreeRotateTool()
         {
             if (!HasEditableImage)
@@ -34,7 +33,7 @@ namespace screenzap
             freeRotateAngleDeg = 0f;
             isFreeRotateDragging = false;
             freeRotateTargetBounds = Selection.IsEmpty ? GetImageBounds() : ClampToImage(Selection);
-            Cursor = EditorCursor.Default;
+            Cursor = EditorCursor.Cross;
             viewport.Invalidate();
             return true;
         }
@@ -58,15 +57,48 @@ namespace screenzap
             viewport.Invalidate();
         }
 
-        // The live preview rotates via GDI+ RotateTransform, where a positive angle is CLOCKWISE.
-        // RotateEditorContentBy bakes through OpenCV (ImageStraightener.RotateImage), where a
-        // positive angle is COUNTER-clockwise — so the committed result spun the opposite way to
-        // the preview (the "commit alters the rotation" / non-WYSIWYG bug). Negate so the bake
-        // matches what the handle showed. (The straighten tool passes its own OpenCV-convention
-        // correction angle straight through, so it is unaffected.)
-        private void ApplyFreeRotate() => RotateEditorContentBy(-freeRotateAngleDeg);
-        private Rectangle FreeRotateBounds => freeRotateTargetBounds;
-        private PointF FreeRotateCenterPixel => new PointF(freeRotateTargetBounds.X + freeRotateTargetBounds.Width / 2f, freeRotateTargetBounds.Y + freeRotateTargetBounds.Height / 2f);
+        private void ApplyFreeRotate()
+        {
+            if (Math.Abs(freeRotateAngleDeg) < 0.01 || viewport.Image == null || freeRotateTargetBounds.IsEmpty)
+                return;
+
+            if (Selection.IsEmpty)
+            {
+                var before = new Bitmap(viewport.Image);
+                // OpenCV's rotation angle is counter-clockwise. The editor uses clockwise.
+                var rotated = lib.ImageStraightener.RotateImage(before, -freeRotateAngleDeg);
+                CopyImageResolution(viewport.Image, rotated);
+                viewport.Image = rotated;
+                PushUndoStep(Rectangle.Empty, before, new Bitmap(rotated), Selection, Rectangle.Empty, true);
+                RecenterViewportAfterImageChange(resizeWindow: true);
+                return;
+            }
+
+            var bounds = freeRotateTargetBounds;
+            var source = CaptureRegion(bounds);
+            if (source == null)
+                return;
+
+            // Rotate directly into the marquee. Its original pixels show through wherever
+            // the turned rectangle no longer covers it, just as they do while dragging.
+            var after = (Bitmap)source.Clone();
+            using (var g = Graphics.FromImage(after))
+            {
+                g.CompositingMode = CompositingMode.SourceCopy;
+                g.InterpolationMode = InterpolationMode.Bilinear;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.TranslateTransform(bounds.Width / 2f, bounds.Height / 2f);
+                g.RotateTransform(freeRotateAngleDeg);
+                var dest = new RectangleF(-bounds.Width / 2f, -bounds.Height / 2f, bounds.Width, bounds.Height);
+                g.DrawImage(source, dest, new Rectangle(Point.Empty, bounds.Size), GraphicsUnit.Pixel);
+            }
+            using (var g = Graphics.FromImage(viewport.Image))
+            {
+                g.CompositingMode = CompositingMode.SourceCopy;
+                g.DrawImageUnscaled(after, bounds.Location);
+            }
+            PushUndoStep(bounds, source, after, Selection, Selection);
+        }
 
         /// <summary>
         /// The handle's current image-pixel position: it sits above the target's top-center at
@@ -82,33 +114,24 @@ namespace screenzap
             return Point.Round(RotatePointAroundCenter(restPoint, bounds, freeRotateAngleDeg));
         }
 
-        private bool HitTestFreeRotateHandle(Point pixelPoint)
-        {
-            if (freeRotateTargetBounds.IsEmpty)
-            {
-                return false;
-            }
-
-            float zoom = viewport != null ? (float)viewport.ZoomLevel : 1f;
-            if (zoom <= 0f)
-                zoom = 1f;
-            float tol = (FreeRotateHandleScreenSize / 2f) * 1.5f / zoom;
-            return IsNearF(pixelPoint, GetFreeRotateHandleImagePoint(), tol);
-        }
-
-        private void BeginFreeRotateDrag(Point pixelPoint)
+        private void BeginFreeRotateDrag(Point clientPoint)
         {
             isFreeRotateDragging = true;
-            freeRotateDragOriginPixel = pixelPoint;
+            freeRotateDragOriginClient = clientPoint;
             freeRotateDragStartAngleDeg = freeRotateAngleDeg;
             Cursor = EditorCursor.Cross;
         }
 
-        private void UpdateFreeRotateDrag(Point pixelPoint)
+        private void UpdateFreeRotateDrag(Point clientPoint)
         {
-            var center = FreeRotateCenterPixel;
-            double startAngle = Math.Atan2(freeRotateDragOriginPixel.Y - center.Y, freeRotateDragOriginPixel.X - center.X) * 180.0 / Math.PI;
-            double currentAngle = Math.Atan2(pixelPoint.Y - center.Y, pixelPoint.X - center.X) * 180.0 / Math.PI;
+            var bounds = viewport.PixelToClientF(freeRotateTargetBounds);
+            var center = new PointF(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+            if (clientPoint == Point.Round(center))
+                return;
+            if (freeRotateDragOriginClient == Point.Round(center))
+                freeRotateDragOriginClient = clientPoint;
+            double startAngle = Math.Atan2(freeRotateDragOriginClient.Y - center.Y, freeRotateDragOriginClient.X - center.X) * 180.0 / Math.PI;
+            double currentAngle = Math.Atan2(clientPoint.Y - center.Y, clientPoint.X - center.X) * 180.0 / Math.PI;
             float newAngle = NormalizeLayerAngle(freeRotateDragStartAngleDeg + (float)(currentAngle - startAngle));
             if (IsShiftModifierDown())
             {
@@ -125,7 +148,7 @@ namespace screenzap
         private void EndFreeRotateDrag()
         {
             isFreeRotateDragging = false;
-            Cursor = EditorCursor.Default;
+            Cursor = EditorCursor.Cross;
         }
 
         /// <summary>
@@ -182,7 +205,7 @@ namespace screenzap
         private void DrawFreeRotatePreviewContent(Graphics g, float cx, float cy, float hw, float hh)
         {
             var footprint = RectangleF.FromLTRB(cx - hw, cy - hh, cx + hw, cy + hh);
-            Region? savedClip = null;
+            var state = g.Save();
             if (Selection.IsEmpty)
             {
                 using var backdrop = new SolidBrush(viewport!.BackColor);
@@ -190,21 +213,15 @@ namespace screenzap
             }
             else
             {
-                savedClip = g.Clip;
-                g.SetClip(footprint);
+                g.SetClip(footprint, CombineMode.Intersect);
             }
 
-            var state = g.Save();
             g.TranslateTransform(cx, cy);
             g.RotateTransform(freeRotateAngleDeg);
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
             g.PixelOffsetMode = PixelOffsetMode.Half;
             g.DrawImage(viewport!.Image!, new RectangleF(-hw, -hh, hw * 2f, hh * 2f), freeRotateTargetBounds, GraphicsUnit.Pixel);
             g.Restore(state);
-            if (savedClip != null)
-            {
-                g.Clip = savedClip;
-            }
         }
 
         private void rotateApplyButton_Click(object sender, EventArgs e)

@@ -710,9 +710,9 @@ namespace screenzap
 
             if (isFreeRotateToolActive)
             {
-                if (e.Button == MouseButtons.Left && HitTestFreeRotateHandle(ViewportToImage(e.Location)))
+                if (e.Button == MouseButtons.Left && !freeRotateTargetBounds.IsEmpty)
                 {
-                    BeginFreeRotateDrag(ViewportToImage(e.Location));
+                    BeginFreeRotateDrag(e.Location);
                 }
 
                 return;
@@ -824,14 +824,13 @@ namespace screenzap
 
             if (isFreeRotateToolActive)
             {
-                var pixelPoint = ViewportToImage(e.Location);
                 if (isFreeRotateDragging && e.Button == MouseButtons.Left)
                 {
-                    UpdateFreeRotateDrag(pixelPoint);
+                    UpdateFreeRotateDrag(e.Location);
                 }
                 else
                 {
-                    Cursor = HitTestFreeRotateHandle(pixelPoint) ? EditorCursor.Cross : EditorCursor.Default;
+                    Cursor = EditorCursor.Cross;
                 }
 
                 return;

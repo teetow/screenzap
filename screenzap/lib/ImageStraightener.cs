@@ -248,12 +248,21 @@ namespace screenzap.lib
         /// </summary>
         private static Mat ApplyRotationMat(Mat src, double angleDegrees)
         {
-            var center = new Point2f(src.Cols / 2f, src.Rows / 2f);
+            // OpenCV numbers pixel centers from zero. This pivot maps the outermost
+            // pixels exactly onto their counterparts on quarter- and half-turns.
+            var center = new Point2f((src.Cols - 1) / 2f, (src.Rows - 1) / 2f);
             using var rotM = Cv2.GetRotationMatrix2D(center, angleDegrees, 1.0);
 
-            double absAngle = Math.Abs(angleDegrees * Math.PI / 180.0);
-            int newWidth = (int)(src.Cols * Math.Cos(absAngle) + src.Rows * Math.Sin(absAngle));
-            int newHeight = (int)(src.Cols * Math.Sin(absAngle) + src.Rows * Math.Cos(absAngle));
+            double angle = Math.Abs(angleDegrees % 180);
+            // Use exact extents at right angles so rounding up doesn't add a border.
+            var (sin, cos) = angle switch
+            {
+                0 => (0.0, 1.0),
+                90 => (1.0, 0.0),
+                _ => (Math.Sin(angle * Math.PI / 180), Math.Abs(Math.Cos(angle * Math.PI / 180)))
+            };
+            int newWidth = (int)Math.Ceiling(src.Cols * cos + src.Rows * sin);
+            int newHeight = (int)Math.Ceiling(src.Cols * sin + src.Rows * cos);
 
             rotM.Set<double>(0, 2, rotM.Get<double>(0, 2) + (newWidth - src.Cols) / 2.0);
             rotM.Set<double>(1, 2, rotM.Get<double>(1, 2) + (newHeight - src.Rows) / 2.0);
