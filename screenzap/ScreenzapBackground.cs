@@ -4,7 +4,6 @@ using screenzap.Native;
 using Microsoft.UI.Dispatching;
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -302,7 +301,7 @@ namespace screenzap
             {
                 Logger.Log("DoCapture triggered");
                 var cursorScreen = Screen.FromPoint(Cursor.Position);
-                using Bitmap frozenScreen = CaptureScreenBitmap(cursorScreen);
+                using Bitmap frozenScreen = ScreenCapture.Capture(cursorScreen.Bounds, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
                 using var overlay = new CaptureOverlay(cursorScreen.Bounds, frozenScreen);
                 captureOverlay = overlay;
                 var captureRect = await overlay.SelectAsync();
@@ -341,23 +340,7 @@ namespace screenzap
             try
             {
                 Logger.Log("DoInstantCapture triggered");
-                var captureAreaLeft = 0;
-                var captureAreaTop = 0;
-                var primaryScreen = ResolveScreen();
-                var captureAreaWidth = primaryScreen.Bounds.Width;
-                var captureAreaHeight = primaryScreen.Bounds.Height;
-                var captureRect = new Rectangle(captureAreaLeft, captureAreaTop, captureAreaWidth, captureAreaHeight);
-
-                if (captureRect.Width <= 0 || captureRect.Height <= 0)
-                {
-                    throw new Exception($"Invalid capture area {captureRect.Width}x{captureRect.Height}");
-                }
-
-                using Bitmap bmpScreenshot = new Bitmap(captureRect.Width, captureRect.Height, PixelFormat.Format32bppArgb);
-                using (Graphics gfxScreenshot = Graphics.FromImage(bmpScreenshot))
-                {
-                    gfxScreenshot.CopyFromScreen(captureRect.Location, new Point(0, 0), captureRect.Size, CopyPixelOperation.SourceCopy);
-                }
+                using Bitmap bmpScreenshot = ScreenCapture.Capture(ResolveScreen().Bounds, CopyPixelOperation.SourceCopy);
 
                 var dateStr = DateTime.Now.ToString("yyyy-MM-ddTHH-mm-ss") + (".png");
                 var userPath = Environment.ExpandEnvironmentVariables(Properties.Settings.Default.captureFolder);
@@ -657,53 +640,6 @@ namespace screenzap
             if (isShuttingDown) return;
             try { Closed?.Invoke(); }
             finally { Dispose(); }
-        }
-
-        private static Bitmap CaptureScreenBitmap(Screen screen)
-        {
-            var bounds = screen.Bounds;
-            Bitmap screenshot = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
-            if (!TryBitBltCapture(bounds, screenshot))
-            {
-                screenshot.Dispose();
-                throw new InvalidOperationException("BitBlt capture failed.");
-            }
-
-            return screenshot;
-        }
-
-        [DllImport("gdi32.dll", SetLastError = true)]
-        private static extern bool BitBlt(IntPtr hdcDest, int nXDest, int nYDest, int nWidth, int nHeight,
-            IntPtr hdcSrc, int nXSrc, int nYSrc, CopyPixelOperation dwRop);
-
-        private static bool TryBitBltCapture(Rectangle bounds, Bitmap screenshot)
-        {
-            try
-            {
-                using Graphics gDest = Graphics.FromImage(screenshot);
-                using Graphics gSrc = Graphics.FromHwnd(IntPtr.Zero);
-                IntPtr hdcDest = gDest.GetHdc();
-                IntPtr hdcSrc = gSrc.GetHdc();
-                try
-                {
-                    var op = CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt;
-                    if (BitBlt(hdcDest, 0, 0, bounds.Width, bounds.Height, hdcSrc, bounds.Left, bounds.Top, op))
-                    {
-                        return true;
-                    }
-                }
-                finally
-                {
-                    gSrc.ReleaseHdc(hdcSrc);
-                    gDest.ReleaseHdc(hdcDest);
-                }
-            }
-            catch (Exception ex) when (ex is ExternalException or Win32Exception or InvalidOperationException)
-            {
-                Logger.Log($"BitBlt capture failed: {ex.Message}");
-            }
-
-            return false;
         }
 
         private void NotifyCaptureFailure(string title, string message)
