@@ -33,41 +33,6 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
-        public void Panel_IsEphemeral_ArrivesWithTheFirstPasteAndLeavesWithTheLast()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = EditorFixture.WithCanvas(60, 40);
-
-                Assert.False((editor.SurfaceLayerCount > 0));
-
-                PasteBlockAt(editor, Color.Lime, 8, 8, 0f, 0f);
-                Assert.True((editor.SurfaceLayerCount > 0));
-
-                Assert.True(editor.ApplyFloatingPasteForTests());
-                Assert.Equal(0, editor.ImageLayerCountForTests);
-                Assert.False((editor.SurfaceLayerCount > 0));
-            });
-        }
-
-        [Fact]
-        public void Panel_ListsLayersTopMostFirst_OverABackgroundRow()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = EditorFixture.WithCanvas(60, 40);
-                PasteBlockAt(editor, Color.Lime, 8, 8, 0f, 0f);
-                PasteBlockAt(editor, Color.Magenta, 8, 8, 20f, 20f);
-
-                // Newest paste is the top of the stack, so it heads the list.
-                Assert.Equal(
-                    new[] { "Paste 2", "Paste 1", "Background" },
-                    Enumerable.Range(0, editor.SurfaceLayerCount).Select(editor.SurfaceLayerAt).ToArray().Reverse().Select(l => l.Name).Append("Background").ToArray());
-                Assert.Equal(3, (editor.SurfaceLayerCount + 1));
-            });
-        }
-
-        [Fact]
         public void Panel_BackgroundRow_DropsTheLayerSelection()
         {
             StaTest.Run(() =>

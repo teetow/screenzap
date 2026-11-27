@@ -1,4 +1,6 @@
+using System;
 using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 using Xunit;
 
@@ -176,6 +178,53 @@ namespace Screenzap.ViewportTests
                 editor.TestFireKeyDown(Keys.Escape);
                 Assert.False(editor.TestIsStraightenToolActive);
                 Assert.False(editor.TestStraightenButtonChecked);
+            });
+        }
+
+        [Fact]
+        [Trait("Suite", "Core")]
+        public void CensorSelectedRegion_ExportsOnlyItsChangedPixelsAndUndoRestoresOriginal()
+        {
+            StaTest.Run(() =>
+            {
+                var selected = new Rectangle(2, 3, 8, 6);
+                var other = new Rectangle(14, 3, 8, 6);
+                using var editor = EditorFixture.WithCanvas(24, 12, g =>
+                {
+                    foreach (var region in new[] { selected, other })
+                        for (int x = region.Left; x < region.Right; x += 2)
+                            g.FillRectangle(Brushes.Black, x, region.Top, 1, region.Height);
+                });
+                using var original = editor.CloneBaseBitmapForTests()!;
+                editor.TestEnterCensorModeWithRegions(selected, other);
+                // Full horizontal smear averages each row of four black and four white pixels.
+                editor.SurfaceCensorSettings(direction: 0, iterations: 1, smear: 100);
+                var click = editor.TestImagePixelToClient(new Point(4, 5));
+                editor.SurfacePointer(0, click, MouseButtons.Left);
+                editor.SurfacePointer(2, click, MouseButtons.Left);
+                Assert.True(editor.SurfaceKey(Keys.Enter));
+
+                string path = Path.Combine(Path.GetTempPath(), $"screenzap-censor-{Guid.NewGuid():N}.png");
+                try
+                {
+                    Assert.True(editor.SurfaceSaveAs(path));
+                    using var exported = new Bitmap(path);
+                    Assert.Equal(original.Size, exported.Size);
+                    Assert.True(editor.SurfaceKey(Keys.Control | Keys.Z));
+                    using var undone = editor.CloneBaseBitmapForTests()!;
+                    for (int y = 0; y < original.Height; y++)
+                        for (int x = 0; x < original.Width; x++)
+                        {
+                            var before = original.GetPixel(x, y);
+                            var expected = selected.Contains(x, y) ? Color.FromArgb(127, 127, 127) : before;
+                            Assert.Equal(expected.ToArgb(), exported.GetPixel(x, y).ToArgb());
+                            Assert.Equal(before, undone.GetPixel(x, y));
+                        }
+                }
+                finally
+                {
+                    File.Delete(path);
+                }
             });
         }
 

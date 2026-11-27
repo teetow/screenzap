@@ -80,18 +80,21 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
+        [Trait("Suite", "Core")]
         public void RotateRightCommand_RotatesImage90()
         {
             StaTest.Run(() =>
             {
-                using var editor = EditorWithImage(80, 60);
+                using var editor = EditorFixture.WithCanvas(80, 60, g => g.FillRectangle(Brushes.Red, 0, 0, 11, 7));
                 var presenter = (IClipboardDocumentPresenter)editor;
 
                 Assert.True(presenter.TryExecute(EditorCommandId.RotateRight));
 
                 using var after = editor.CloneBaseBitmapForTests()!;
-                // 90° rotation swaps width/height.
                 Assert.Equal(new Size(60, 80), after.Size);
+                for (int y = 0; y < after.Height; y++)
+                    for (int x = 0; x < after.Width; x++)
+                        Assert.Equal((x >= 53 && y < 11 ? Color.Red : Color.White).ToArgb(), after.GetPixel(x, y).ToArgb());
             });
         }
     }

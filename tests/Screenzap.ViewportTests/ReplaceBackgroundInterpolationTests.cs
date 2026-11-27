@@ -7,6 +7,37 @@ namespace Screenzap.ViewportTests
     public class ReplaceBackgroundInterpolationTests
     {
         [Fact]
+        [Trait("Suite", "Core")]
+        public void ReplaceBackground_RemovesObjectTouchingLeftEdge_AndUndoRestoresIt()
+        {
+            StaTest.Run(() =>
+            {
+                var selection = new Rectangle(0, 3, 12, 10);
+                using var editor = EditorFixture.WithCanvas(24, 16, g =>
+                {
+                    g.Clear(Color.SteelBlue);
+                    g.FillRectangle(Brushes.Red, 0, 5, 7, 6);
+                    g.FillRectangle(Brushes.Gold, 13, 5, 5, 6);
+                });
+                using var before = editor.CloneBaseBitmapForTests()!;
+                editor.SetSelectionForDiagnostics(selection);
+                var commands = (IClipboardDocumentPresenter)editor;
+                Assert.True(commands.TryExecute(EditorCommandId.ReplaceBackground));
+                using var result = editor.CloneBaseBitmapForTests()!;
+                Assert.True(commands.TryExecute(EditorCommandId.Undo));
+                using var undone = editor.CloneBaseBitmapForTests()!;
+                for (int y = 0; y < before.Height; y++)
+                    for (int x = 0; x < before.Width; x++)
+                    {
+                        var original = before.GetPixel(x, y);
+                        var expected = selection.Contains(x, y) ? Color.SteelBlue : original;
+                        Assert.Equal(expected.ToArgb(), result.GetPixel(x, y).ToArgb());
+                        Assert.Equal(original, undone.GetPixel(x, y));
+                    }
+            });
+        }
+
+        [Fact]
         public void DetermineSourceEdges_SelectionTouchingLeftEdge_ExcludesLeftOnly()
         {
             var edges = ReplaceBackgroundInterpolation.DetermineSourceEdges(

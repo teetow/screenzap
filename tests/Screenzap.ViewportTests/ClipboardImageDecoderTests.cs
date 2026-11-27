@@ -83,6 +83,7 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
+        [Trait("Suite", "Core")]
         public void TryRead_DecodesDibV5_WithRealAlphaMask_RespectingBottomUpRowOrder()
         {
             StaTest.Run(() =>

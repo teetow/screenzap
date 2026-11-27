@@ -24,6 +24,7 @@ public class CaptureSelectionTests
     [InlineData(false, false, 30, 40, 40, 40)]
     [InlineData(true, false, 30, 40, 32, 32)]
     [InlineData(false, true, 0, 20, 70, 40)]
+    [Trait("Suite", "Core")]
     public void ModifiersSupportSquareGridAndCenter(bool snap, bool center, int x, int y, int width, int height)
     {
         var selection = new CaptureSelection(new Size(100, 100));

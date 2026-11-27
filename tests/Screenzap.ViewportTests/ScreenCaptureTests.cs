@@ -10,6 +10,7 @@ public class ScreenCaptureTests
     [Theory]
     [InlineData(CopyPixelOperation.SourceCopy)]
     [InlineData(CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt)]
+    [Trait("Suite", "Core")]
     public void CapturePreservesOpaqueShadowColors(CopyPixelOperation operation)
     {
         Color[] colors = { Color.Black, Color.FromArgb(12, 11, 12), Color.FromArgb(13, 11, 12),

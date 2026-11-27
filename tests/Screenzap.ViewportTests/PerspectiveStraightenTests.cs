@@ -58,6 +58,7 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
+        [Trait("Suite", "Core")]
         public void SelectionInitializesCorners_ApplyFlattensVisibleContent_UndoRestoresEditableObjects()
         {
             StaTest.Run(() =>

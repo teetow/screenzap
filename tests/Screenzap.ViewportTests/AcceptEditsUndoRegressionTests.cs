@@ -212,6 +212,7 @@ public class AcceptEditsUndoRegressionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Suite", "Core")]
     public void FailedCommit_KeepsObjectsDirtyAndRedo_AndCanRetry(bool throws)
     {
         StaTest.Run(() =>
@@ -286,6 +287,7 @@ public class AcceptEditsUndoRegressionTests
     }
 
     [Fact]
+    [Trait("Suite", "Core")]
     public void CommittedEditableDocument_PersistsBaseObjectsExportAndCleanState()
     {
         StaTest.Run(() =>

@@ -1,14 +1,12 @@
 using System.Drawing;
 using System.Windows.Forms;
+using screenzap.Components.Shared;
 using Xunit;
 
 namespace Screenzap.ViewportTests
 {
     /// <summary>
-    /// Free-rotate tool: drag-to-spin the handle for arbitrary (non-90°) angles, Shift snaps to
-    /// 15°, Apply bakes via the same rotate-and-expand path as the straighten tool (whole image)
-    /// or clips in place (active selection), Cancel/Escape discard. Each test drives the real
-    /// input pipeline (TestFireMouse*/TestFireKeyDown/TestClickFreeRotateToolButton).
+    /// Covers rotation gestures, selection clipping and the pixels produced by Apply.
     /// </summary>
     public class FreeRotateToolTests
     {
@@ -54,44 +52,30 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
-        public void DragHandle_ProducesNon90Angle()
+        [Trait("Suite", "Core")]
+        public void DraggingOffAxis_RotatesFreelyAndShiftSnapsTheSameGesture()
         {
             StaTest.Run(() =>
             {
-                using var editor = PrepareEditor();
-                editor.TestClickFreeRotateToolButton();
+                using var editor = new screenzap.ImageDocumentEditor();
+                using var image = EditorFixture.Canvas(160, 120);
+                editor.LoadImage(image);
+                var presenter = (IClipboardDocumentPresenter)editor;
+                Assert.True(presenter.TryExecute(EditorCommandId.FreeRotateTool));
+                var center = editor.TestImagePixelToClient(new Point(80, 60));
+                var start = new Point(center.X, center.Y - 60);
+                var end = new Point(center.X + 30, center.Y - 60);
+                editor.SurfacePointer(0, start, MouseButtons.Left);
+                editor.SurfacePointer(1, end, MouseButtons.Left);
+                Assert.InRange(editor.SurfaceAngleValue, 26.5f, 26.6f);
 
-                DragHandleToRightOfCenter(editor);
-
-                // A quarter-turn drag from the resting (straight-up) handle position lands near
-                // 90°, but the point of this test is that arbitrary non-90 angles are reachable —
-                // assert it's in the ballpark rather than pinning an exact pixel-derived value.
-                Assert.InRange(editor.TestFreeRotateAngleDeg, 80f, 100f);
-
-                editor.TestFireMouseUpAtClientPoint(Point.Empty, MouseButtons.Left);
-            });
-        }
-
-        [Fact]
-        public void ShiftDrag_SnapsAngleTo15DegreeSteps()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = PrepareEditor();
-                editor.TestClickFreeRotateToolButton();
-                editor.TestSetShiftHeld(true);
-                try
-                {
-                    DragHandleToRightOfCenter(editor);
-                }
-                finally
-                {
-                    editor.TestSetShiftHeld(false);
-                }
-
-                var angle = editor.TestFreeRotateAngleDeg;
-                var nearestStep = (float)System.Math.Round(angle / 15.0) * 15f;
-                Assert.Equal(nearestStep, angle, 3);
+                editor.SurfaceModifiers(Keys.Shift);
+                editor.SurfacePointer(1, end, MouseButtons.Left);
+                Assert.Equal(30f, editor.SurfaceAngleValue);
+                editor.SurfaceModifiers(Keys.None);
+                editor.SurfacePointer(1, end, MouseButtons.Left);
+                editor.SurfacePointer(2, end, MouseButtons.Left);
+                Assert.InRange(editor.SurfaceAngleValue, 26.5f, 26.6f);
             });
         }
 

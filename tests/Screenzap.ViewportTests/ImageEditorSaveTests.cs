@@ -3,6 +3,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using screenzap.Components.Shared;
 using Xunit;
 
 namespace Screenzap.ViewportTests
@@ -63,6 +64,7 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
+        [Trait("Suite", "Core")]
         public void SaveAs_UsesProvidedPath_AndSubsequentSaveWritesSamePath()
         {
             string tempRoot = Path.Combine(Path.GetTempPath(), "screenzap-tests", Guid.NewGuid().ToString("N"));
@@ -72,19 +74,23 @@ namespace Screenzap.ViewportTests
             {
                 StaTest.Run(() =>
                 {
-                    using var editor = new screenzap.ImageDocumentEditor();
-                    using var source = new Bitmap(20, 10);
-                    editor.LoadImage(source);
+                    using var editor = EditorFixture.WithCanvas(20, 10);
+                    using var layer = EditorFixture.Canvas(4, 4, Color.DarkOrange);
+                    Assert.True(editor.SurfaceDropImage(layer, editor.TestImagePixelToClient(new Point(8, 5))));
 
                     string saveAsPath = Path.Combine(tempRoot, "custom-name.png");
-                    Assert.True(editor.ExecuteSaveAsForDiagnostics(saveAsPath));
-                    Assert.True(File.Exists(saveAsPath));
-
-                    DateTime afterSaveAsUtc = File.GetLastWriteTimeUtc(saveAsPath);
-
-                    Assert.True(editor.ExecuteSaveForDiagnostics());
-                    Assert.True(File.Exists(saveAsPath));
-                    Assert.True(File.GetLastWriteTimeUtc(saveAsPath) >= afterSaveAsUtc);
+                    Assert.True(editor.SurfaceSaveAs(saveAsPath));
+                    using (var first = new Bitmap(saveAsPath))
+                    {
+                        Assert.Equal(new Size(20, 10), first.Size);
+                        Assert.Equal(Color.DarkOrange.ToArgb(), first.GetPixel(8, 5).ToArgb());
+                        Assert.Equal(Color.White.ToArgb(), first.GetPixel(0, 0).ToArgb());
+                    }
+                    var presenter = (IClipboardDocumentPresenter)editor;
+                    Assert.True(presenter.TryExecute(EditorCommandId.Undo));
+                    Assert.True(presenter.TryExecute(EditorCommandId.Save));
+                    using var updated = new Bitmap(saveAsPath);
+                    Assert.Equal(Color.White.ToArgb(), updated.GetPixel(8, 5).ToArgb());
                     Assert.Single(Directory.GetFiles(tempRoot, "*.png"));
                 });
             }

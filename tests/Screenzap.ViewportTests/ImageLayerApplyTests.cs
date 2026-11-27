@@ -157,6 +157,7 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
+        [Trait("Suite", "Core")]
         public void Apply_OnOverlappingLayer_GluesOnlyThatOne_LeavingTheOtherAbove()
         {
             StaTest.Run(() =>

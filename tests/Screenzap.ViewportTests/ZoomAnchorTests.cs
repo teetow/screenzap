@@ -82,6 +82,7 @@ namespace Screenzap.ViewportTests
 
         /// <summary>Zooming in on a detail still holds that detail under the pointer.</summary>
         [Fact]
+        [Trait("Suite", "Core")]
         public void ZoomIn_KeepsTheFocusPixelUnderTheCursor()
         {
             using var control = NewViewport(new Size(800, 600), new Size(4000, 3000));

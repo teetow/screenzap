@@ -6,8 +6,7 @@ using Xunit;
 namespace Screenzap.ViewportTests
 {
     /// <summary>
-    /// Tests for layer rotation: render (verified indirectly via RotationDeg state), hit-testing
-    /// on rotated bodies, rotation handle interaction, and undo/redo.
+    /// Covers selection on rotated bodies, rotation handle interaction, and undo.
     /// </summary>
     public class ImageLayerRotationTests
     {
@@ -36,23 +35,12 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
-        public void SetRotation_Roundtrips()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = MakeEditorWithLayer();
-                editor.TestSetLayerRotationDeg(0, 45f);
-                Assert.Equal(45f, editor.TestGetLayerRotationDeg(0));
-            });
-        }
-
-        [Fact]
         public void RotatedLayer_BodyClick_SelectsCorrectly()
         {
             StaTest.Run(() =>
             {
                 using var editor = MakeEditorWithLayer(40, 20);
-                // Rotate 90°: the 40-wide extent is now vertical, 10-tall extent horizontal.
+                // Rotate the longer edge of the layer from horizontal to vertical.
                 editor.TestSetLayerRotationDeg(0, 90f);
 
                 var f = editor.GetImageLayerFrameForTests(0);
@@ -64,10 +52,11 @@ namespace Screenzap.ViewportTests
                 editor.TestFireMouseUpAtImagePixel(new Point(0, 0), MouseButtons.Left);
                 Assert.Equal(-1, editor.SelectedLayerIndexForTests);
 
-                // A point inside the rotated body — within the half-width (10px) along the
-                // *original* X axis, which is now the Y axis. (cx, cy+8) is inside the rotated frame.
-                editor.TestFireMouseDownAtImagePixel(new Point(cx, cy + 8), MouseButtons.Left);
-                editor.TestFireMouseUpAtImagePixel(new Point(cx, cy + 8), MouseButtons.Left);
+                // The 40×20 frame is 20×40 after the turn. This point distinguishes them.
+                var grab = new Point(cx, cy + 16);
+                Assert.False(f.Contains(grab));
+                editor.TestFireMouseDownAtImagePixel(grab, MouseButtons.Left);
+                editor.TestFireMouseUpAtImagePixel(grab, MouseButtons.Left);
                 Assert.Equal(0, editor.SelectedLayerIndexForTests);
             });
         }

@@ -79,6 +79,7 @@ namespace Screenzap.ViewportTests
         /// visibly and synchronously.
         /// </summary>
         [Fact]
+        [Trait("Suite", "Core")]
         public void AltGrCombo_IsTreatedAsTyping_NotAsACtrlShortcut()
         {
             StaTest.Run(() =>

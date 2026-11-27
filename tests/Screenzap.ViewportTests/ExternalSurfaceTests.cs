@@ -214,6 +214,7 @@ public class ExternalSurfaceColorTests
 public class ExternalSurfaceColorAdjustmentTests
 {
     [Fact]
+    [Trait("Suite", "Core")]
     public void AdjustmentPreviewsOnTheCanvasWithinTheSelectionWithoutTouchingTheDocument()
     {
         StaTest.Run(() =>
@@ -322,6 +323,7 @@ public class ExternalSurfaceColorAdjustmentTests
 public class ExternalSurfaceDeleteTests
 {
     [Fact]
+    [Trait("Suite", "Core")]
     public void DeleteClearsSelectedPixelsToAlphaAndUndoRedoPreserveTheView()
     {
         StaTest.Run(() =>

@@ -94,6 +94,7 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
+        [Trait("Suite", "Core")]
         public void SetItemAsClipboard_ExportsLiveComposite_PromotesWithoutFlattening()
         {
             StaTest.Run(() =>

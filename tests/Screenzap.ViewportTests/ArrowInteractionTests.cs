@@ -36,6 +36,7 @@ public class ArrowInteractionTests
     [InlineData(.5, 0)] [InlineData(1, 0)] [InlineData(2, 0)]
     [InlineData(.5, 1)] [InlineData(1, 1)] [InlineData(2, 1)]
     [InlineData(.5, 2)] [InlineData(1, 2)] [InlineData(2, 2)]
+    [Trait("Suite", "Core")]
     public void ShaftAndHeadWingsMoveTheWholeArrowWhileToolStaysActive(double zoom, int target)
     {
         StaTest.Run(() =>

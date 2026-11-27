@@ -26,20 +26,6 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
-        public void Paste_ShowsDedicatedLayerToolbar()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = PrepareEditor(out _);
-
-                Application.DoEvents();
-
-
-                editor.SetSelectedLayerForTests(-1);
-            });
-        }
-
-        [Fact]
         public void ToolbarDimensions_RespectAspectLock_AndAreUndoable()
         {
             StaTest.Run(() =>

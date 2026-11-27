@@ -11,6 +11,7 @@ public class CaptureOverlayRendererTests
     [Theory]
     [InlineData(1)]
     [InlineData(3)]
+    [Trait("Suite", "Core")]
     public void PartialPaintMatchesFullPaint_AfterResizePanCaptionFlipAndCoalescedMoves(int batch)
     {
         using var source = new Bitmap(240, 160);
