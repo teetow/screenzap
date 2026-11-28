@@ -69,7 +69,7 @@ namespace Screenzap.ViewportTests
                 editor.SurfaceSuspendText();
 
                 Drag(editor, new Point(100, 10), new Point(150, 50));
-                Assert.False(editor.SurfaceSelection.IsEmpty);
+                Assert.Equal(new Rectangle(100, 10, 50, 40), editor.SurfaceSelection);
             });
         }
 
@@ -224,6 +224,7 @@ namespace Screenzap.ViewportTests
             {
                 using var editor = PrepareEditor();
                 editor.TestFireKeyDown(Keys.Control | Keys.A);
+                Assert.Equal(new Rectangle(0, 0, 160, 120), editor.SurfaceSelection);
                 Click(editor, new Point(80, 60));
                 Assert.True(editor.SurfaceSelection.IsEmpty);
             });
@@ -238,10 +239,15 @@ namespace Screenzap.ViewportTests
                 TypeNewText(editor, new Point(30, 30), "Hi");
                 editor.SurfaceSuspendText();
 
-                editor.LoadImage(new Bitmap(160, 120));
+                using var replacement = new Bitmap(160, 120);
+                editor.LoadImage(replacement);
                 editor.TestAddTextAnnotation(TextPosition, "Note");
                 Click(editor, TextClickPoint);
+                Assert.Equal("Note", Assert.Single(editor.TestTextAnnotations).Text);
+                Assert.False(editor.SurfaceEditingText);
                 Click(editor, EmptyPoint);
+                Assert.Equal("Note", Assert.Single(editor.TestTextAnnotations).Text);
+                Assert.False(editor.SurfaceEditingText);
                 Assert.Equal(0, editor.TestSelectedTextCount);
             });
         }

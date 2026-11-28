@@ -66,6 +66,8 @@ namespace Screenzap.ViewportTests
                 Assert.True(editor.ApplyFloatingPasteForTests());
                 Assert.Equal(0, editor.ImageLayerCountForTests);
 
+                using var merged = editor.CloneBaseBitmapForTests()!;
+                Assert.Equal(Color.Magenta.ToArgb(), merged.GetPixel(20, 15).ToArgb());
                 var presenter = (IClipboardDocumentPresenter)editor;
                 Assert.True(presenter.CanExecute(EditorCommandId.Undo));
                 Assert.True(presenter.TryExecute(EditorCommandId.Undo));
@@ -73,7 +75,9 @@ namespace Screenzap.ViewportTests
                 // Undo restores the original white base and the floating layer.
                 Assert.Equal(1, editor.ImageLayerCountForTests);
                 using var afterUndo = editor.CloneBaseBitmapForTests()!;
-                Assert.Equal(Color.White.ToArgb(), afterUndo.GetPixel(0, 0).ToArgb());
+                Assert.Equal(Color.White.ToArgb(), afterUndo.GetPixel(20, 15).ToArgb());
+                using var composite = editor.BuildCompositeImageForTests();
+                Assert.Equal(Color.Magenta.ToArgb(), composite.GetPixel(20, 15).ToArgb());
             });
         }
 

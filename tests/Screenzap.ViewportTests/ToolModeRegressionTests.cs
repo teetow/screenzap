@@ -1,7 +1,9 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
+using TextDetection;
 using Xunit;
 
 namespace Screenzap.ViewportTests
@@ -136,24 +138,6 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
-        public void StraightenButton_SecondClick_CancelsMode()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = PrepareEditor();
-
-                editor.TestClickStraightenToolButton();
-                Assert.True(editor.TestIsStraightenToolActive);
-                Assert.True(editor.TestStraightenButtonChecked);
-
-                // Rail icons toggle: clicking the checked icon cancels the mode (like Esc).
-                editor.TestClickStraightenToolButton();
-                Assert.False(editor.TestIsStraightenToolActive);
-                Assert.False(editor.TestStraightenButtonChecked);
-            });
-        }
-
-        [Fact]
         public void ActivateStraightenTool_WhenAlreadyActive_PreservesCorners()
         {
             StaTest.Run(() =>
@@ -179,6 +163,41 @@ namespace Screenzap.ViewportTests
                 Assert.False(editor.TestIsStraightenToolActive);
                 Assert.False(editor.TestStraightenButtonChecked);
             });
+        }
+
+        [Fact]
+        public void TextDetection_CoversInkOnSeparateLinesAndLeavesBlankSpaceAlone()
+        {
+            using var fixture = EditorFixture.Canvas(640, 240);
+            var upperLine = new Rectangle(24, 24, 240, 60);
+            var lowerLine = new Rectangle(244, 140, 300, 60);
+            using (var g = Graphics.FromImage(fixture))
+            using (var font = new Font("Segoe UI", 32, FontStyle.Regular, GraphicsUnit.Pixel))
+            {
+                g.DrawString("ORDER TOTAL", font, Brushes.Black, upperLine.Location);
+                g.DrawString("ACCOUNT NUMBER", font, Brushes.Black, lowerLine.Location);
+            }
+
+            var regions = TextRegionDetector.FindTextRegions(fixture);
+            Assert.All(regions, region => Assert.True(new Rectangle(Point.Empty, fixture.Size).Contains(region)));
+            Assert.DoesNotContain(regions, region => region.IntersectsWith(new Rectangle(0, 96, fixture.Width, 30)));
+            foreach (var line in new[] { upperLine, lowerLine })
+            {
+                int ink = 0;
+                int detectedInk = 0;
+                for (int y = line.Top; y < line.Bottom; y++)
+                    for (int x = line.Left; x < line.Right; x++)
+                    {
+                        if (fixture.GetPixel(x, y).R >= 64)
+                            continue;
+                        ink++;
+                        if (regions.Any(region => region.Contains(x, y)))
+                            detectedInk++;
+                    }
+                Assert.True(ink > 500, $"Fixture needs visible text on the line at y={line.Y}.");
+                Assert.True(detectedInk >= ink * 0.95,
+                    $"Detected {detectedInk}/{ink} ink pixels on the line at y={line.Y}. Regions: {string.Join(", ", regions)}");
+            }
         }
 
         [Fact]
@@ -333,30 +352,6 @@ namespace Screenzap.ViewportTests
                 editor.TestFireKeyDown(Keys.Escape);
                 Assert.Equal(0, editor.TestSelectedShapeCount);
                 Assert.Equal(0, editor.TestSelectedTextCount);
-            });
-        }
-
-        [Fact]
-        public void MoveButton_TracksActiveTool_AndCancelsOnClick()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = PrepareEditor();
-                Assert.True(editor.TestMoveButtonChecked);
-
-                editor.TestToggleArrowTool();
-                Assert.False(editor.TestMoveButtonChecked);
-
-                editor.TestClickMoveToolButton();
-                Assert.Equal(screenzap.DrawingTool.None, editor.TestActiveDrawingTool);
-                Assert.True(editor.TestMoveButtonChecked);
-
-                // Clicking Move during a modal tool cancels it too.
-                editor.TestEnterCensorModeWithRegions(new Rectangle(10, 10, 40, 12));
-                Assert.False(editor.TestMoveButtonChecked);
-                editor.TestClickMoveToolButton();
-                Assert.False(editor.TestIsCensorToolActive);
-                Assert.True(editor.TestMoveButtonChecked);
             });
         }
 

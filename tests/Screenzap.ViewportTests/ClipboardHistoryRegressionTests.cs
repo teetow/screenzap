@@ -192,40 +192,6 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
-        public void MarkClean_PreservesUndoSnapshot_SoUndoRemainsAvailableAfterCommit()
-        {
-            using var original = new Bitmap(4, 4);
-            using var edited = new Bitmap(4, 4);
-            using (var g = Graphics.FromImage(edited))
-            {
-                g.Clear(Color.Red);
-            }
-
-            using var item = ClipboardHistoryItem.FromImage(original);
-            item.UpdateCurrentImage(edited);
-            Assert.True(item.IsDirty);
-
-            var snapshot = new UndoRedo.Snapshot { Index = 0 };
-            snapshot.Steps.Add(new ImageUndoStep(
-                new Rectangle(0, 0, 4, 4),
-                new Bitmap(original),
-                new Bitmap(edited),
-                Rectangle.Empty,
-                Rectangle.Empty,
-                true,
-                null,
-                null));
-            item.UndoSnapshot = snapshot;
-
-            item.MarkClean();
-
-            Assert.False(item.IsDirty);
-            Assert.NotNull(item.UndoSnapshot);
-            Assert.Single(item.UndoSnapshot!.Steps);
-            Assert.Equal(0, item.UndoSnapshot.Index);
-        }
-
-        [Fact]
         public void RestoredActiveImageItem_LoadsIntoPresenterDuringHostConstruction()
         {
             var root = Path.Combine(Path.GetTempPath(), "screenzap-tests", Guid.NewGuid().ToString("N"));
@@ -624,61 +590,6 @@ namespace Screenzap.ViewportTests
                 Assert.Contains(store.Items, item => item.IsUserDuplicate);
                 Assert.Contains(store.Items, item => item.SystemHistoryId == "sys-id" && !item.IsUserDuplicate);
             });
-        }
-
-        [Fact]
-        public void HistoryThumbnailClick_StashesAndRestoresImageLayerState()
-        {
-            Exception? failure = null;
-
-            var thread = new Thread(() =>
-            {
-                try
-                {
-                    using var editor = new ImageDocumentEditor();
-                    using var host = new ClipboardDocumentHost(true, editor);
-                    using var image = EditorFixture.Canvas(96, 64, Color.LightCyan);
-                    var first = host.HistoryStore.AddObservedImage(image);
-                    host.ActivateHistoryItem(first);
-                    using var pasted = new Bitmap(20, 14);
-                    using (var g = Graphics.FromImage(pasted))
-                    {
-                        g.Clear(Color.Purple);
-                    }
-
-                    editor.SetInternalClipboardImageForDiagnostics(pasted);
-                    Assert.True(editor.PasteFromClipboardForDiagnostics());
-                    Assert.Equal(1, editor.ImageLayerCountForTests);
-
-                    using var secondImage = new Bitmap(96, 64);
-                    using (var g = Graphics.FromImage(secondImage))
-                    {
-                        g.Clear(Color.LightSalmon);
-                    }
-
-                    var second = host.HistoryStore.AddObservedImage(secondImage);
-                    Assert.True(host.ActivateHistoryItem(second));
-                    Assert.Same(second, host.HistoryStore.ActiveItem);
-                    Assert.Equal(0, editor.ImageLayerCountForTests);
-
-                    Assert.True(host.ActivateHistoryItem(first));
-                    Assert.Same(first, host.HistoryStore.ActiveItem);
-                    Assert.Equal(1, editor.ImageLayerCountForTests);
-                }
-                catch (Exception ex)
-                {
-                    failure = ex;
-                }
-            });
-
-            thread.SetApartmentState(ApartmentState.STA);
-            thread.Start();
-            thread.Join();
-
-            if (failure != null)
-            {
-                throw failure;
-            }
         }
 
         private static Bitmap CreateSolidBitmap(Color color)

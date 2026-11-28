@@ -179,8 +179,8 @@ namespace screenzap
             {
                 return new ImageUndoStep(
                     image.Region,
-                    image.Before == null ? null : new Bitmap(image.Before),
-                    image.After == null ? null : new Bitmap(image.After),
+                    (Bitmap?)image.Before?.Clone(),
+                    (Bitmap?)image.After?.Clone(),
                     image.SelectionBefore,
                     image.SelectionAfter,
                     image.ReplacesImage,

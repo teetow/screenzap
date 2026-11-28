@@ -301,14 +301,6 @@ namespace screenzap
         internal bool TestStraightenApplyEnabled => lib.ImageStraightener.IsValidPerspectiveQuad(straightenCorners);
         internal bool TestStraightenButtonChecked => isStraightenToolActive;
 
-        internal void TestClickStraightenToolButton()
-        {
-            if (isStraightenToolActive)
-                DeactivateStraightenTool(false);
-            else
-                ActivateStraightenTool();
-        }
-
         internal bool TestIsCensorToolActive => isCensorToolActive;
         internal bool TestCensorButtonChecked => isCensorToolActive;
         internal int TestCensorRegionCount => censorRegions.Count;

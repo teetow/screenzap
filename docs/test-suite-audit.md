@@ -46,10 +46,22 @@ Run this from the repository root.
 
 The 20 selected methods expand to 33 cases. They cover capture, clipboard decoding and publishing, persistence, image transforms, pointer and keyboard editing, preview, export and undo. The inventory identifies the selected baseline methods. Two new methods cover Censor export and edge-touching Replace Background. The default isolated command still runs the full suite. Its measured test execution time was under five seconds, excluding build and startup, so deleting independent edge cases would save little.
 
-## Highest-priority gaps
+## Follow-up on rotation and text detection
 
-1. **OCR detection.** The Censor export test supplies two region bounds so it can independently predict the output. A detector that overlooks a word could still pass. Use a known-text fixture and check that the detected bounds cover the word before applying.
-2. **Native UI wiring.** Document tests can establish what happens after the host dispatches input. They cannot establish that a clipped handle can receive input from WinUI, that the layer rows were built in display order, or that focus moves from an inspector field back to the canvas. Verify these at the native boundary on an isolated desktop. The separate WinUI scripts were outside the 470 passes and were not run for this audit.
-3. **Rotation and cancellation.** The right-angle tests are pixel-exact. The obtuse-angle case still checks only dimensions, and some cancellation tests check only undo availability and canvas size. Use asymmetric, partly transparent marks and compare the preview, applied pixels and canceled document independently.
+The revised rotation tests check independently placed color markers on both obtuse turns, including alpha in the applied bitmap. They also compare every pixel after Undo and Redo, check that Escape during a drag restores the original, and verify that a colored marker actually moves inside the marquee. The Redo comparison reproduced RGB changes along translucent edges. Full-image rotation and undo history now clone the stored bitmap directly.
 
-After four removals, consolidation of two rotation tests into one stronger gesture test, and two new pixel-output tests, the revised full suite reported **467 passed, zero failed, three skipped**. The inventory is a snapshot of the original methods, including their dispositions where they changed.
+The detector test renders two separate text lines and checks coverage against the ink on each line, with a blank band between them. The fixture uses regular-weight text and runs with either Tesseract or the built-in fallback. The fallback rejected both lines of an earlier bold version of the fixture as too dense. Bold text remains a gap in fallback detection.
+
+In a disposable copy, the revised tests failed when the preview turned in reverse, snapshot cloning changed translucent pixels, or the detector returned only the first region. The overlay persistence tests now run serially after an intermittent PNG encoder lookup failure during parallel runs.
+
+The inventory records the original methods and their changes, including the follow-up consolidation of rotation tests and the strengthened assertions for undo, overlays, emoji recovery and tool state.
+
+## App-wide consolidation
+
+Removed 19 more cases where a test helper stood in for a native control or a broader test already exercised the behavior. For example, a clipboard-history test inspected an undo snapshot after marking an item clean. The Commit workflow exercises that history by performing Undo and Redo and comparing the pixels and dirty state. The audit inventory records the reason for each removal.
+
+The isolated document suite now has **444 passing cases and three skips**, including ten cases for Free Rotate. Capture, clipboard publishing and reload, persisted history, save, and editable layers and annotations still have direct outcome checks.
+
+`./tools/test-regressions.ps1 -WinUI` launches the real editor on the isolated desktop. The workflow invokes Expand Canvas, switches to a second history image and back, then uses the toolbar to Undo and Redo. It checks the displayed image dimensions at each step and checks that the untouched image has no Undo available. Disconnecting the native Expand Canvas button in a disposable build made the workflow fail on the missing change.
+
+Native pointer capture, keyboard focus across the inspector, and layer-panel display order remain outside these checks.

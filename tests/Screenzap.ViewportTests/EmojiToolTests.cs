@@ -79,9 +79,13 @@ public class EmojiToolTests
     public void Recents_InvalidFileFallsBackToStarterEmoji()
     {
         using var scope = new RecentScope();
+        var starterTiles = (string[])scope.Store.Tiles.Clone();
+        Assert.Equal(8, starterTiles.Length);
+        Assert.Equal(8, starterTiles.Distinct().Count());
+        Assert.All(starterTiles, tile => Assert.True(EmojiRecentStore.IsEmoji(tile)));
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(scope.Path)!);
         File.WriteAllText(scope.Path, "{broken");
-        Assert.Equal(8, new EmojiRecentStore(scope.Path).Tiles.Length);
+        Assert.Equal(starterTiles, new EmojiRecentStore(scope.Path).Tiles);
     }
 
     [Fact]

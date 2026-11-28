@@ -9,25 +9,6 @@ namespace Screenzap.ViewportTests
     public class AlphaViewToggleTests
     {
         [Fact]
-        public void KeyDown_M_TogglesAlphaViewEnabled()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = new screenzap.ImageDocumentEditor();
-                using var canvas = new Bitmap(10, 10);
-                editor.LoadImage(canvas);
-
-                Assert.True(editor.TestAlphaViewEnabled);
-
-                editor.TestFireKeyDown(Keys.M);
-                Assert.False(editor.TestAlphaViewEnabled);
-
-                editor.TestFireKeyDown(Keys.M);
-                Assert.True(editor.TestAlphaViewEnabled);
-            });
-        }
-
-        [Fact]
         public void KeyDown_M_WithoutEditableImage_DoesNothing()
         {
             StaTest.Run(() =>

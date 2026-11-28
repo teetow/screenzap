@@ -477,7 +477,8 @@ namespace screenzap
 
                 if (step.ReplacesImage)
                 {
-                    ReplaceImageKeepingView(new Bitmap(source));
+                    // Clone the stored pixels directly to preserve RGB in translucent areas.
+                    ReplaceImageKeepingView((Bitmap)source.Clone());
                 }
                 else
                 {

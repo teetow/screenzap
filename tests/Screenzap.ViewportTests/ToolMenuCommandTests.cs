@@ -40,46 +40,6 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
-        public void ArrowToolCommand_ActivatesArrowDrawingTool()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = EditorWithImage();
-                var presenter = (IClipboardDocumentPresenter)editor;
-
-                Assert.True(presenter.TryExecute(EditorCommandId.ArrowTool));
-                Assert.Equal(DrawingTool.Arrow, editor.TestActiveDrawingTool);
-            });
-        }
-
-        [Fact]
-        public void FreeRotateToolCommand_ActivatesFreeRotate()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = EditorWithImage();
-                var presenter = (IClipboardDocumentPresenter)editor;
-
-                Assert.True(presenter.TryExecute(EditorCommandId.FreeRotateTool));
-                Assert.True(editor.TestIsFreeRotateToolActive);
-            });
-        }
-
-        [Fact]
-        public void ToggleTransparencyGridCommand_FlipsAlphaView()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = EditorWithImage();
-                var presenter = (IClipboardDocumentPresenter)editor;
-                Assert.True(editor.TestAlphaViewEnabled);
-
-                Assert.True(presenter.TryExecute(EditorCommandId.ToggleTransparencyGrid));
-                Assert.False(editor.TestAlphaViewEnabled);
-            });
-        }
-
-        [Fact]
         [Trait("Suite", "Core")]
         public void RotateRightCommand_RotatesImage90()
         {

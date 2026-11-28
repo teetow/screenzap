@@ -1,7 +1,8 @@
 param(
     [string]$LogPath = (Join-Path $PSScriptRoot '..\local\regressions.log'),
     [string]$Filter,
-    [switch]$Detailed
+    [switch]$Detailed,
+    [switch]$WinUI
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -9,9 +10,11 @@ $LogPath = [System.IO.Path]::GetFullPath($LogPath)
 [System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($LogPath)) | Out-Null
 $dotnet = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
 $project = Join-Path $repo 'tests\Screenzap.ViewportTests\Screenzap.ViewportTests.csproj'
+if ($WinUI -and ($Filter -or $Detailed)) {
+    throw 'Run the WinUI workflow separately from filtered or detailed document tests.'
+}
 
-# Document tests create no editor windows. Isolate platform interop fixtures and their
-# child processes on a separate desktop so they cannot interfere with the user.
+# Platform fixtures and the WinUI workflow run on a separate desktop.
 # No SwitchDesktop call is made; the interactive desktop remains active throughout.
 Add-Type @'
 using System;
@@ -80,6 +83,12 @@ if ($Filter) {
     $command = $command.Replace(' > ', (' --filter "{0}" > ' -f $Filter))
 }
 if ($Detailed) { $command = $command.Replace(' > ', ' --logger "console;verbosity=detailed" > ') }
+if ($WinUI) {
+    $appProject = Join-Path $repo 'screenzap\Screenzap.csproj'
+    $exe = Join-Path $repo 'screenzap\bin\Debug\net8.0-windows10.0.19041.0\win-x64\Screenzap.exe'
+    $workflow = Join-Path $PSScriptRoot 'test-winui-workflow.ps1'
+    $command = 'cmd.exe /d /s /c ""{0}" build "{1}" -nr:false -m:1 -p:UseSharedCompilation=false > "{2}" 2>&1 && powershell -NoProfile -ExecutionPolicy Bypass -File "{3}" -Executable "{4}" >> "{2}" 2>&1"' -f $dotnet, $appProject, $LogPath, $workflow, $exe
+}
 $result = [RegressionDesktop]::Run($command, $repo)
 Get-Content $LogPath | Select-Object -Last 20
 exit $result

@@ -9,6 +9,12 @@ using Xunit;
 
 namespace Screenzap.ViewportTests
 {
+    // The PNG encoder lookup has intermittently failed while other GDI+ tests ran in parallel.
+    [CollectionDefinition(nameof(DocumentOverlayTests), DisableParallelization = true)]
+    public class DocumentOverlayTestCollection
+    {
+    }
+
     /// <summary>
     /// The overlay — shapes, texts and floating layers — is one object because it kept not
     /// being one: three parallel properties meant the serializer could be taught about two of
@@ -16,6 +22,7 @@ namespace Screenzap.ViewportTests
     ///
     /// If you add a fourth kind of overlay, the round-trip test below is where it belongs.
     /// </summary>
+    [Collection(nameof(DocumentOverlayTests))]
     public class DocumentOverlayTests
     {
         private static Bitmap SolidBitmap(int width, int height, Color color)
@@ -220,7 +227,12 @@ namespace Screenzap.ViewportTests
             Assert.True(empty.IsEmpty);
 
             using var populated = PopulatedOverlay();
-            Assert.False(populated.IsEmpty);
+            using var shapesOnly = new DocumentOverlay { Shapes = { populated.Shapes[0].Clone() } };
+            using var textsOnly = new DocumentOverlay { Texts = { populated.Texts[0].Clone() } };
+            using var layersOnly = new DocumentOverlay { Layers = { populated.Layers[0].Clone() } };
+            Assert.False(shapesOnly.IsEmpty);
+            Assert.False(textsOnly.IsEmpty);
+            Assert.False(layersOnly.IsEmpty);
         }
     }
 }

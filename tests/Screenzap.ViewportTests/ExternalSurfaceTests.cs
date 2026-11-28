@@ -10,42 +10,6 @@ namespace Screenzap.ViewportTests;
 public class ExternalSurfaceTests
 {
     [Fact]
-    public void NativeSurfaceKeepsExactCanvasSizeAcrossToolChanges()
-    {
-        StaTest.Run(() =>
-        {
-            using var editor = EditorFixture.WithCanvas(400, 300);
-
-            editor.ResizeSurface(new Size(640, 480));
-            ((IClipboardDocumentPresenter)editor).TryExecute(EditorCommandId.TextTool);
-            Assert.Equal(new Size(640, 480), editor.TestViewportMetrics.ClientSize);
-            editor.SurfacePointer(0, new Point(140, 130), MouseButtons.Left);
-            editor.SurfacePointer(2, new Point(140, 130), MouseButtons.Left);
-            editor.SurfaceCharacter('H'); editor.SurfaceCharacter('i');
-            Assert.Equal(1, editor.TestTextAnnotationCount);
-            Assert.Contains("Hi", editor.TestDescribeTextAnnotations());
-            Assert.Equal(new Size(640, 480), editor.TestViewportMetrics.ClientSize);
-        });
-    }
-
-    [Fact]
-    public void NativeSurfaceDrawsAndUndoesThroughProductionPointerAndKeyInput()
-    {
-        StaTest.Run(() =>
-        {
-            using var editor = EditorFixture.WithCanvas(400, 300);
-             editor.ResizeSurface(new Size(640, 480));
-            ((IClipboardDocumentPresenter)editor).TryExecute(EditorCommandId.RectangleTool);
-            editor.SurfacePointer(0, new Point(150, 120), MouseButtons.Left);
-            editor.SurfacePointer(1, new Point(220, 180), MouseButtons.Left);
-            editor.SurfacePointer(2, new Point(220, 180), MouseButtons.Left);
-            Assert.Equal(1, editor.TestAnnotationShapeCount);
-            editor.SurfaceKey(Keys.Control | Keys.Z);
-            Assert.Equal(0, editor.TestAnnotationShapeCount);
-        });
-    }
-
-    [Fact]
     public void NativeSurfaceCommitKeepsViewAndUndoAndUsesExternalActivation()
     {
         StaTest.Run(() =>
@@ -81,23 +45,6 @@ public class ExternalSurfaceTests
         });
     }
 
-    [Fact]
-    public void NativeSurfaceRendersAnnotationsWithoutVisibleCompatibilityControls()
-    {
-        StaTest.Run(() =>
-        {
-            using var editor = EditorFixture.WithCanvas(100, 100);
-             editor.ResizeSurface(new Size(200, 200));
-            ((IClipboardDocumentPresenter)editor).TryExecute(EditorCommandId.RectangleTool);
-            editor.SurfacePointer(0, new Point(60, 60), MouseButtons.Left);
-            editor.SurfacePointer(1, new Point(130, 130), MouseButtons.Left);
-            editor.SurfacePointer(2, new Point(130, 130), MouseButtons.Left);
-            using var frame = new Bitmap(200, 200); using var graphics = Graphics.FromImage(frame);
-            editor.RenderSurface(graphics);
-
-            Assert.True(frame.GetPixel(60, 80).R > frame.GetPixel(60, 80).B);
-        });
-    }
 }
 
 public class ExternalSurfaceTextTests

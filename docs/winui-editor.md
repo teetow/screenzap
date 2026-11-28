@@ -131,6 +131,10 @@ Pass `-LogPath` to keep before/after runs; the default is ignored `local/capture
 Regular regressions compare partial and full paints pixel-for-pixel, including coalesced moves,
 small selections and labels flipping above the selection near the screen edge.
 
+`./tools/test-regressions.ps1 -WinUI` exercises the native editor's canvas expansion,
+history switching, Undo and Redo on the isolated desktop. It uses seeded images and
+invokes the WinUI controls through their automation peers.
+
 Foreground UI automation takes control of the desktop. Run the scripts below only when
 the user explicitly requests desktop automation. The default verification is the isolated
 regression runner above.

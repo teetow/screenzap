@@ -46,9 +46,12 @@ public sealed partial class ScreenzapApplication : Microsoft.UI.Xaml.Application
                 graphics.FillEllipse(System.Drawing.Brushes.DarkOrange, 510, 160, 350, 260);
             }
             var item = host.HistoryStore.AddObservedImage(image);
-            if (Environment.GetCommandLineArgs().Contains("--qa-history"))
+            string[] arguments = Environment.GetCommandLineArgs();
+            bool runWorkflow = arguments.Contains("--qa-workflow");
+            if (runWorkflow || arguments.Contains("--qa-history"))
             {
-                for (int index = 0; index < 31; index++)
+                int extraImages = runWorkflow ? 1 : 31;
+                for (int index = 0; index < extraImages; index++)
                 {
                     using var sample = new System.Drawing.Bitmap(48, 32);
                     using (var g = System.Drawing.Graphics.FromImage(sample)) g.Clear(System.Drawing.Color.FromArgb(40 + index * 5, 90, 140));
@@ -57,6 +60,7 @@ public sealed partial class ScreenzapApplication : Microsoft.UI.Xaml.Application
             }
             host.ActivateHistoryItem(item);
             editorWindow.ShowEditor();
+            if (runWorkflow) _ = editorWindow.VerifyHistoryWorkflowAsync();
             return;
         }
         background.StartBackgroundServices();

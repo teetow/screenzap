@@ -76,12 +76,19 @@ public class ArrowRenderingTests
             using (var graphics = Graphics.FromImage(normal)) editor.RenderSurface(graphics);
             var tip = editor.TestImagePixelToClient(new Point(470, 160));
             int normalHeight = MaxInkHeight(normal, tip.X - 120, tip.X, tip.Y - 150, tip.Y + 150);
+            var shaft = editor.TestImagePixelToClient(new Point(100, 160));
+            int normalShaft = MaxInkHeight(normal, shaft.X, shaft.X + 1, shaft.Y - 20, shaft.Y + 20);
+            Assert.InRange(normalShaft, 15, 17);
+            Assert.True(normalHeight > normalShaft);
             editor.SurfaceSetZoom(2);
             using var zoomed = new Bitmap(1040, 640);
             using (var graphics = Graphics.FromImage(zoomed)) editor.RenderSurface(graphics);
             tip = editor.TestImagePixelToClient(new Point(470, 160));
             int zoomedHeight = MaxInkHeight(zoomed, tip.X - 240, tip.X, tip.Y - 300, tip.Y + 300);
+            shaft = editor.TestImagePixelToClient(new Point(100, 160));
+            int zoomedShaft = MaxInkHeight(zoomed, shaft.X, shaft.X + 1, shaft.Y - 40, shaft.Y + 40);
             Assert.InRange(zoomedHeight, normalHeight * 2 - 2, normalHeight * 2 + 2);
+            Assert.InRange(zoomedShaft, normalShaft * 2 - 2, normalShaft * 2 + 2);
         });
     }
 

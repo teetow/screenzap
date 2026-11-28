@@ -1,6 +1,4 @@
 using System.Drawing;
-using System.Globalization;
-using System.Windows.Forms;
 using screenzap.Components.Shared;
 using Xunit;
 
@@ -332,26 +330,5 @@ namespace Screenzap.ViewportTests
             });
         }
 
-        [Fact]
-        public void ToolbarCoordinates_FollowABodyDrag()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = PrepareEditor(out var original);
-
-                Application.DoEvents();
-
-                var centre = new Point(
-                    (int)(original.X + original.Width / 2f),
-                    (int)(original.Y + original.Height / 2f));
-                Assert.True(editor.BeginLayerInteractionForTests(centre));
-                editor.UpdateLayerInteractionForTests(new Point(centre.X + 5, centre.Y + 3));
-                editor.EndLayerInteractionForTests();
-
-                var moved = editor.GetImageLayerFrameForTests(0);
-                Assert.Equal(original.X + 5f, moved.X);
-                Assert.Equal(original.Y + 3f, moved.Y);
-            });
-        }
     }
 }

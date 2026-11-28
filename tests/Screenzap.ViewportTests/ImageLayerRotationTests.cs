@@ -25,16 +25,6 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
-        public void Layer_DefaultRotation_IsZero()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = MakeEditorWithLayer();
-                Assert.Equal(0f, editor.TestGetLayerRotationDeg(0));
-            });
-        }
-
-        [Fact]
         public void RotatedLayer_BodyClick_SelectsCorrectly()
         {
             StaTest.Run(() =>

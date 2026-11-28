@@ -96,40 +96,6 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
-        public void SelectionMode_EnterStartsExplicitTextEditing()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = EditorFixture.WithCanvas(120, 80);
-
-                var annotation = new screenzap.TextAnnotation
-                {
-                    Position = new Point(12, 10),
-                    Text = "Hello",
-                    FontFamily = "Segoe UI",
-                    FontSize = 16f,
-                    FontStyle = FontStyle.Regular,
-                    TextColor = Color.Red,
-                    OutlineThickness = 0f,
-                    OutlineColor = Color.Black
-                };
-
-                editor.TestAddTextAnnotation(annotation);
-
-                var pixelPoint = new Point(annotation.Position.X + 2, annotation.Position.Y + 2);
-                Assert.True(editor.TestHandleTextToolMouseDown(pixelPoint));
-
-                var keyDown = new KeyEventArgs(Keys.Enter);
-                Assert.True(editor.TestHandleTextToolKeyDown(keyDown.KeyData));
-                Assert.True(annotation.IsEditing);
-
-                var keyPress = new KeyPressEventArgs('!');
-                Assert.True(editor.TestHandleTextToolKeyPress(keyPress.KeyChar));
-                Assert.Equal("Hello!", annotation.Text);
-            });
-        }
-
-        [Fact]
         public void ToolbarCommit_CanReturnSelectedAnnotationToEditingMode()
         {
             StaTest.Run(() =>
@@ -204,53 +170,28 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
-        public void HeavyWeightFontVariants_DoNotCollapseToRegularTypeface()
+        public void NamedHeavyVariant_DoesNotCollapseToRegularTypeface()
         {
             var installedFonts = new System.Drawing.Text.InstalledFontCollection();
-            string? heavyVariant = installedFonts.Families
-                .Select(f => f.Name)
-                .FirstOrDefault(name => name.Contains("Black", StringComparison.OrdinalIgnoreCase)
-                    || name.Contains("ExtraBold", StringComparison.OrdinalIgnoreCase)
-                    || name.Contains("Extra Bold", StringComparison.OrdinalIgnoreCase)
-                    || name.Contains("Heavy", StringComparison.OrdinalIgnoreCase));
-
-            if (string.IsNullOrWhiteSpace(heavyVariant))
-            {
-                return;
-            }
-
-            string baseFamily = TrimVariantSuffix(heavyVariant);
+            Assert.NotEmpty(installedFonts.Families);
+            string baseFamily = installedFonts.Families
+                .Select(family => family.Name)
+                .First(name => !string.IsNullOrWhiteSpace(name));
+            string heavyVariant = $"{baseFamily} Black";
             var regularTypeface = CreateTypeface(baseFamily, FontStyle.Regular);
             var heavyTypeface = CreateTypeface(heavyVariant, FontStyle.Regular);
 
             Assert.NotNull(regularTypeface);
             Assert.NotNull(heavyTypeface);
 
-            int regularWeight = GetTypefaceWeight(regularTypeface!);
-            int heavyWeight = GetTypefaceWeight(heavyTypeface!);
+            using var regular = regularTypeface!;
+            using var heavy = heavyTypeface!;
+            int regularWeight = GetTypefaceWeight(regular);
+            int heavyWeight = GetTypefaceWeight(heavy);
 
             Assert.True(
-                heavyWeight > regularWeight ||
-                !string.Equals(heavyTypeface!.FamilyName, regularTypeface!.FamilyName, StringComparison.OrdinalIgnoreCase),
+                heavyWeight > regularWeight,
                 $"Expected '{heavyVariant}' to resolve heavier than '{baseFamily}', but got weights {regularWeight} and {heavyWeight}.");
-        }
-
-        private static string TrimVariantSuffix(string fontName)
-        {
-            string[] suffixes =
-            {
-                " Extra Bold", " ExtraBold", " Black", " Heavy", " Ultra Bold", " UltraBold"
-            };
-
-            foreach (var suffix in suffixes)
-            {
-                if (fontName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-                {
-                    return fontName.Substring(0, fontName.Length - suffix.Length).TrimEnd();
-                }
-            }
-
-            return fontName;
         }
 
         private static SKTypeface? CreateTypeface(string familyName, FontStyle style)

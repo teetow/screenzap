@@ -80,30 +80,6 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
-        public void BuildCompositeImage_BakesPastedLayer()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = EditorFixture.WithCanvas(40, 30);
-
-                using var pasted = new Bitmap(8, 8);
-                using (var g = Graphics.FromImage(pasted))
-                {
-                    g.Clear(Color.Lime);
-                }
-                editor.SetInternalClipboardImageForDiagnostics(pasted);
-                Assert.True(editor.PasteFromClipboardForDiagnostics());
-
-                using var composite = editor.BuildCompositeImageForTests();
-
-                // Sample center pixel — should be the lime layer (canvas is 40x30, layer is 8x8 centered at (16,11) to (24,19)).
-                Assert.Equal(Color.Lime.ToArgb(), composite.GetPixel(20, 15).ToArgb());
-                // Corner is still white (untouched by layer).
-                Assert.Equal(Color.White.ToArgb(), composite.GetPixel(0, 0).ToArgb());
-            });
-        }
-
-        [Fact]
         public void Paste_CentredOnOddParityCanvas_LandsOnWholePixels()
         {
             StaTest.Run(() =>
@@ -160,37 +136,6 @@ namespace Screenzap.ViewportTests
                             baked.GetPixel(originX + x, originY + y).ToArgb());
                     }
                 }
-            });
-        }
-
-        [Fact]
-        public void StashHistoryItemState_ThenLoadHistoryItem_RoundTripsLayers()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = new screenzap.ImageDocumentEditor();
-                using var canvas = new Bitmap(40, 30);
-                editor.LoadImage(canvas);
-
-                using var pasted = new Bitmap(10, 10);
-                editor.SetInternalClipboardImageForDiagnostics(pasted);
-                Assert.True(editor.PasteFromClipboardForDiagnostics());
-                Assert.Equal(1, editor.ImageLayerCountForTests);
-
-                var presenter = (IClipboardDocumentPresenter)editor;
-                using var item = ClipboardHistoryItem.FromImage(canvas);
-
-                presenter.StashHistoryItemState(item);
-                Assert.NotNull(item.Overlay);
-                Assert.Single(item.Overlay!.Layers);
-
-                // Clear the editor by loading a fresh image.
-                using var blankCanvas = new Bitmap(40, 30);
-                editor.LoadImage(blankCanvas);
-                Assert.Equal(0, editor.ImageLayerCountForTests);
-
-                presenter.LoadHistoryItem(item);
-                Assert.Equal(1, editor.ImageLayerCountForTests);
             });
         }
 

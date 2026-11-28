@@ -229,7 +229,9 @@ namespace Screenzap.ViewportTests
                 PasteBlockAt(editor, Color.Magenta, 8, 8, 20f, 20f);
 
                 var presenter = (IClipboardDocumentPresenter)editor;
-                bool couldUndoBefore = presenter.CanExecute(EditorCommandId.Undo);
+                var originalFrame = editor.SurfaceLayerAt(1).Frame;
+                editor.SurfaceLayerProperty("Y", 25f);
+                Assert.Equal(25f, editor.SurfaceLayerAt(1).Frame.Y);
 
                 // Slot 0 is where the top row already is, as is slot 1 once its own removal
                 // is accounted for. Neither may push an undo step.
@@ -239,7 +241,8 @@ namespace Screenzap.ViewportTests
                 Assert.Equal(
                     new[] { "Paste 2", "Paste 1", "Background" },
                     Enumerable.Range(0, editor.SurfaceLayerCount).Select(editor.SurfaceLayerAt).ToArray().Reverse().Select(l => l.Name).Append("Background").ToArray());
-                Assert.Equal(couldUndoBefore, presenter.CanExecute(EditorCommandId.Undo));
+                Assert.True(presenter.TryExecute(EditorCommandId.Undo));
+                Assert.Equal(originalFrame, editor.SurfaceLayerAt(1).Frame);
             });
         }
 

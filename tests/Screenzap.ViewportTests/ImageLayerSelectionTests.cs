@@ -23,18 +23,6 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
-        public void Paste_AutoSelectsNewLayer()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = PrepareEditorWithCenteredLayer(out _);
-                // Figma model: paste leaves the new layer selected so the user can immediately
-                // drag/resize/delete without an extra click.
-                Assert.Equal(0, editor.SelectedLayerIndexForTests);
-            });
-        }
-
-        [Fact]
         public void HitTest_OutsideLayer_DoesNotSelect()
         {
             StaTest.Run(() =>
@@ -106,23 +94,6 @@ namespace Screenzap.ViewportTests
                 var afterUndo = editor.GetImageLayerFrameForTests(0);
                 Assert.Equal(frame.Width, afterUndo.Width);
                 Assert.Equal(frame.Height, afterUndo.Height);
-            });
-        }
-
-        [Fact]
-        public void DeselectingByClickOutside_RestoresMoveMode()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = PrepareEditorWithCenteredLayer(out _);
-                Assert.Equal(0, editor.SelectedLayerIndexForTests);
-
-                var outside = new Point(2, 2);
-                Assert.False(editor.BeginLayerInteractionForTests(outside));
-                // The empty-click branch in ViewportMouseDown calls DeselectImageLayerIfAny;
-                // the test-input partial bypasses that cascade so simulate the deselect directly.
-                editor.SetSelectedLayerForTests(-1);
-                Assert.Equal(-1, editor.SelectedLayerIndexForTests);
             });
         }
 

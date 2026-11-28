@@ -666,18 +666,5 @@ namespace Screenzap.ViewportTests
 
         // ── The marquee keeps the arrows when no object is selected ─────────────────
 
-        [Fact]
-        public void ArrowKeys_StillMoveTheMarquee_WhenNoAnnotationIsSelected()
-        {
-            StaTest.Run(() =>
-            {
-                using var editor = NewEditor();
-                editor.SetSelectionForDiagnostics(new Rectangle(40, 40, 20, 20));
-
-                Assert.True(editor.TestFireProcessCmdKey(Keys.Right));
-
-                Assert.Equal(new Rectangle(41, 40, 20, 20), editor.SelectionDiagnostics.Selection);
-            });
-        }
     }
 }

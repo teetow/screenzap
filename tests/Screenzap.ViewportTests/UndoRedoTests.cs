@@ -65,7 +65,10 @@ namespace Screenzap.ViewportTests
             var initial = stack.CurrentRevision;
             stack.Push(CreateStep());
             var first = stack.CurrentRevision;
-            stack.Push(CreateStep());
+            var secondStep = CreateStep();
+            var translucent = Color.FromArgb(64, 254, 11, 72);
+            secondStep.After!.SetPixel(0, 0, translucent);
+            stack.Push(secondStep);
             var second = stack.CurrentRevision;
             Assert.NotEqual(initial, first);
             Assert.NotEqual(first, second);
@@ -77,7 +80,8 @@ namespace Screenzap.ViewportTests
             stack.RestoreState(snapshot);
             Assert.Equal(first, stack.CurrentRevision);
             Assert.Equal(first, clone.CurrentRevision);
-            clone.Redo();
+            var redone = Assert.IsType<screenzap.ImageUndoStep>(clone.Redo());
+            Assert.Equal(translucent.ToArgb(), redone.After!.GetPixel(0, 0).ToArgb());
             Assert.Equal(second, clone.CurrentRevision);
             stack.Push(CreateStep());
             Assert.NotEqual(second, stack.CurrentRevision);

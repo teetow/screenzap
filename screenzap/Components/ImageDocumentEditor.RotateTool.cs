@@ -64,12 +64,12 @@ namespace screenzap
 
             if (Selection.IsEmpty)
             {
-                var before = new Bitmap(viewport.Image);
+                var before = (Bitmap)viewport.Image.Clone();
                 // OpenCV's rotation angle is counter-clockwise. The editor uses clockwise.
                 var rotated = lib.ImageStraightener.RotateImage(before, -freeRotateAngleDeg);
                 CopyImageResolution(viewport.Image, rotated);
                 viewport.Image = rotated;
-                PushUndoStep(Rectangle.Empty, before, new Bitmap(rotated), Selection, Rectangle.Empty, true);
+                PushUndoStep(Rectangle.Empty, before, (Bitmap)rotated.Clone(), Selection, Rectangle.Empty, true);
                 RecenterViewportAfterImageChange(resizeWindow: true);
                 return;
             }
@@ -237,10 +237,6 @@ namespace screenzap
         }
 
         internal bool TestIsFreeRotateToolActive => isFreeRotateToolActive;
-        internal float TestFreeRotateAngleDeg => freeRotateAngleDeg;
-        internal bool TestFreeRotateButtonChecked => isFreeRotateToolActive;
         internal Point TestFreeRotateHandleImagePoint => GetFreeRotateHandleImagePoint();
-
-        internal void TestClickFreeRotateToolButton() => ActivateFreeRotateTool();
     }
 }
