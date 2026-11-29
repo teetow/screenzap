@@ -85,6 +85,7 @@
     <Content Include="Models\SwinIR-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Models\README.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Models\swinir-jpeg10.onnx" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Models\nomos-webphoto-4x.onnx" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="res\screenzap-icon.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="res\screenzap0001_fav.ico" />
     <Content Include="res\zap.wav">
@@ -97,6 +98,7 @@
 
   <Target Name="RequireDeJpegModel" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
     <Error Condition="!Exists('$(MSBuildProjectDirectory)\Models\swinir-jpeg10.onnx')" Text="De-JPEG model missing. Run tools/dejpeg/prepare.ps1 once before building." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\Models\nomos-webphoto-4x.onnx')" Text="Photo upscale model missing. Run tools/upscale/prepare.ps1 once before building." />
   </Target>
 
   <Target Name="InstallStableOutput" AfterTargets="Build" Condition="'$(InstallAfterBuild)' == 'true'">

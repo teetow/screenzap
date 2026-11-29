@@ -2151,6 +2151,7 @@ namespace screenzap
                 case EditorCommandId.FreeRotateTool:
                     return ActivateFreeRotateTool();
                 case EditorCommandId.DeJpeg:
+                case EditorCommandId.UpscalePhoto:
                     return false;
                 case EditorCommandId.ResizeImage:
                     if (!HasEditableImage)

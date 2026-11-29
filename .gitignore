@@ -16,6 +16,7 @@ obj/
 screenzap/Models/*.onnx
 tools/dejpeg/.venv/
 tools/dejpeg/*.pth
+screenzap/Models/nomos-webphoto-4x.onnx
 
 # Agent handoff notes (working scratch, not project docs)
 docs/image-improvement-handoff.md

@@ -31,6 +31,7 @@ internal sealed partial class EditorWindow
                 case EditorCommandId.ResizeImage: await ResizeDialog(); break;
                 case EditorCommandId.EmojiTool: ShowEmojiFlyout(); break;
                 case EditorCommandId.DeJpeg: await DeJpegDialog(); break;
+                case EditorCommandId.UpscalePhoto: await UpscalePhotoDialog(); break;
                 default: host.ExecuteHostCommand(command); break;
             }
         }
@@ -75,6 +76,38 @@ internal sealed partial class EditorWindow
             cancellation.Token.ThrowIfCancellationRequested();
             using var result = input.Restore(bytes);
             if (!editor.ApplyDeJpeg(result, revision)) progressText.Text = "The image changed during cleanup. Please try again.";
+        }
+        catch (OperationCanceledException) { }
+        finally { dialog.Hide(); await show; }
+    }
+    private async Task UpscalePhotoDialog()
+    {
+        using var image = editor.SurfaceCopyBase();
+        if (image == null) return;
+        var size = image.Size;
+        if (size.Width > 8192 || size.Height > 8192 || (long)size.Width * size.Height * 4 > 48_000_000)
+        {
+            await Dialog("Image is too large", "Resize the image before AI upscaling. Maximum output is 48 megapixels and 8,192 pixels per side.", "Close").ShowAsync();
+            return;
+        }
+        var confirm = Dialog("AI Upscale 2×",
+            $"Upscale this {size.Width}×{size.Height} photo to {size.Width * 2}×{size.Height * 2}? The operation may take a few minutes on CPU.");
+        confirm.PrimaryButtonText = "Upscale";
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+            return;
+
+        long revision = editor.SurfaceRevision;
+        var progressText = new TextBlock { Text = "Preparing AI photo upscale…", TextWrapping = TextWrapping.Wrap };
+        var content = new StackPanel { Spacing = 16 }; content.Children.Add(progressText); content.Children.Add(new ProgressBar { IsIndeterminate = true });
+        var dialog = Dialog("AI Upscale 2×", content); dialog.PrimaryButtonText = "";
+        using var cancellation = new CancellationTokenSource();
+        var show = dialog.ShowAsync();
+        dialog.Closing += (_, _) => cancellation.Cancel();
+        try
+        {
+            using var result = await new OnnxPhotoUpscaleFilter().UpscaleAsync(image, new Progress<string>(value => progressText.Text = value), cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (!editor.ApplyPhotoUpscale(result, revision)) progressText.Text = "The image changed during upscaling. Please try again.";
         }
         catch (OperationCanceledException) { }
         finally { dialog.Hide(); await show; }

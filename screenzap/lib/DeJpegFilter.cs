@@ -13,47 +13,18 @@ internal interface IDeJpegFilter
 
 internal sealed class OnnxDeJpegFilter : IDeJpegFilter
 {
-    // Only one GPU job at a time, including jobs from other editor windows.
-    private static readonly SemaphoreSlim gpu = new(1, 1);
-    private static bool providersReady;
     internal static string ModelPath => Path.Combine(AppContext.BaseDirectory, "Models", "swinir-jpeg10.onnx");
 
     public async Task<byte[]> CleanAsync(byte[] png, IProgress<string>? progress, CancellationToken cancellation)
     {
         progress?.Report("Preparing JPEG cleanup…");
-        await gpu.WaitAsync(cancellation).ConfigureAwait(false);
+        await OnnxInferenceRuntime.Gate.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
-            await PrepareProvidersAsync(progress, cancellation).ConfigureAwait(false);
+            await OnnxInferenceRuntime.PrepareProvidersAsync(progress, cancellation).ConfigureAwait(false);
             return await Task.Run(() => Clean(png, progress, cancellation), cancellation).ConfigureAwait(false);
         }
-        finally { gpu.Release(); }
-    }
-
-    private static async Task PrepareProvidersAsync(IProgress<string>? progress, CancellationToken cancellation)
-    {
-        if (providersReady) return;
-        _ = OrtEnv.Instance();
-        var catalog = ExecutionProviderCatalog.GetDefault();
-        if (catalog != null)
-        {
-            progress?.Report("Preparing acceleration…");
-            try
-            {
-                // Discover installed providers only. Cleanup must never launch a component installer.
-                await catalog.RegisterCertifiedAsync().AsTask(cancellation).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
-            {
-                // Installed acceleration is optional; the bundled CPU provider remains available.
-                Logger.Log($"Windows ML acceleration unavailable; using the bundled CPU provider: {ex.Message}");
-            }
-        }
-        cancellation.ThrowIfCancellationRequested();
-        providersReady = true;
-        Logger.Log("De-JPEG available providers: " + string.Join(", ", OrtEnv.Instance().GetEpDevices()
-            .Select(device => $"{device.EpName} ({device.HardwareDevice.Type})")));
+        finally { OnnxInferenceRuntime.Gate.Release(); }
     }
 
     private static byte[] Clean(byte[] png, IProgress<string>? progress, CancellationToken cancellation)
@@ -102,6 +73,43 @@ internal sealed class OnnxDeJpegFilter : IDeJpegFilter
         {
             if (options.EnableProfiling) Logger.Log("De-JPEG profile: " + session.EndProfiling());
         }
+    }
+}
+
+internal static class OnnxInferenceRuntime
+{
+    internal static readonly SemaphoreSlim Gate = new(1, 1);
+    private static readonly SemaphoreSlim ProvidersGate = new(1, 1);
+    private static bool providersReady;
+
+    internal static async Task PrepareProvidersAsync(IProgress<string>? progress, CancellationToken cancellation)
+    {
+        if (providersReady) return;
+        await ProvidersGate.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            if (providersReady) return;
+            _ = OrtEnv.Instance();
+            var catalog = ExecutionProviderCatalog.GetDefault();
+            if (catalog != null)
+            {
+                progress?.Report("Preparing acceleration…");
+                try
+                {
+                    await catalog.RegisterCertifiedAsync().AsTask(cancellation).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    Logger.Log($"Windows ML acceleration unavailable; using the bundled CPU provider: {ex.Message}");
+                }
+            }
+            cancellation.ThrowIfCancellationRequested();
+            providersReady = true;
+            Logger.Log("ONNX available providers: " + string.Join(", ", OrtEnv.Instance().GetEpDevices()
+                .Select(device => $"{device.EpName} ({device.HardwareDevice.Type})")));
+        }
+        finally { ProvidersGate.Release(); }
     }
 }
 

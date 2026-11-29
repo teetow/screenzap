@@ -46,6 +46,9 @@ jobs:
       - name: Prepare De-JPEG model
         run: ./tools/dejpeg/prepare.ps1
 
+      - name: Prepare photo upscale model
+        run: ./tools/upscale/prepare.ps1
+
       - name: Publish
         env:
           DOTNET_PROCESSOR_COUNT: '4'

@@ -237,7 +237,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
             (EditorCommandId.ExpandCanvas, "\uE9A6", "Canvas"), (EditorCommandId.RotateRight, "\uE7AD", (string?)null),
             (EditorCommandId.FlipHorizontal, "\uE8AB", null), (EditorCommandId.FlipVertical, "\uE8CB", null),
             (EditorCommandId.ReplaceBackground, "\uE790", "Background"), (EditorCommandId.ColorCorrect, "\uE793", "Color"),
-            (EditorCommandId.DeJpeg, "\uE734", "De-JPEG"), (EditorCommandId.OptimizeText, "\uE8D2", "Text") })
+            (EditorCommandId.DeJpeg, "\uE734", "De-JPEG"), (EditorCommandId.UpscalePhoto, "\uE8A1", "Upscale 2×"), (EditorCommandId.OptimizeText, "\uE8D2", "Text") })
         {
             var button = CommandButton(entry.Item1, entry.Item2, entry.Item3);
             if (entry.Item3 != null) operationLabels.Add((TextBlock)((StackPanel)button.Content).Children[1]);

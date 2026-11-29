@@ -54,7 +54,7 @@ internal sealed partial class EditorWindow
         close.Click += (_, _) => { AppWindow.Hide(); stateTimer.Stop(); }; menu.Items[0].Items.Add(close);
         Group("Edit", EditorCommandId.Undo, EditorCommandId.Redo, EditorCommandId.Duplicate, EditorCommandId.Revert, EditorCommandId.Delete, EditorCommandId.ApplyFloatingPaste);
         Group("View", EditorCommandId.FitImageToView, EditorCommandId.ToggleTransparencyGrid);
-        Group("Image", EditorCommandId.CropTool, EditorCommandId.ResizeImage, EditorCommandId.ExpandCanvas, EditorCommandId.RotateRight, EditorCommandId.FlipHorizontal, EditorCommandId.FlipVertical, EditorCommandId.ReplaceBackground, EditorCommandId.ColorCorrect, EditorCommandId.OptimizeText, EditorCommandId.DeJpeg);
+        Group("Image", EditorCommandId.CropTool, EditorCommandId.ResizeImage, EditorCommandId.ExpandCanvas, EditorCommandId.RotateRight, EditorCommandId.FlipHorizontal, EditorCommandId.FlipVertical, EditorCommandId.ReplaceBackground, EditorCommandId.ColorCorrect, EditorCommandId.OptimizeText, EditorCommandId.DeJpeg, EditorCommandId.UpscalePhoto);
         var settings = new MenuBarItem { Title = "Settings" };
         void Toggle(string title, Func<bool>? get, Action<bool>? set)
         {
