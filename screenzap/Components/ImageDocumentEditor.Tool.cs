@@ -148,6 +148,7 @@ namespace screenzap
                 return;
             }
 
+            CancelCanvasExpansion();
             insideSetActiveTool = true;
             try
             {

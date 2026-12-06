@@ -603,7 +603,6 @@ namespace screenzap
         }
 
         private static bool IsClose(int a, int b, int tolerance) => Math.Abs(a - b) < tolerance;
-        private static bool IsClose(Point a, Point b, int tolerance) => IsClose(a.X, b.X, tolerance) && IsClose(a.Y, b.Y, tolerance);
         private static bool IsWithin(int val, int a, int b) => val >= Math.Min(a, b) && val <= Math.Max(a, b);
         /// <summary>
         /// Screen-space width of the marquee's grip band, capped so a small selection keeps a
@@ -625,42 +624,54 @@ namespace screenzap
         private ResizeMode GetResizeMode(Point clientPt)
         {
             var formSelection = ImageToViewport(Selection);
-            int tolerance = GetResizeGripTolerance(formSelection);
-            if (tolerance > 0)
-            {
-                if (IsClose(clientPt, new Point(formSelection.Right, formSelection.Top), tolerance))
-                    return ResizeMode.ResizeTR;
-                if (IsClose(clientPt, new Point(formSelection.Right, formSelection.Bottom), tolerance))
-                    return ResizeMode.ResizeBR;
-                if (IsClose(clientPt, new Point(formSelection.Left, formSelection.Bottom), tolerance))
-                    return ResizeMode.ResizeBL;
-                if (IsClose(clientPt, new Point(formSelection.Left, formSelection.Top), tolerance))
-                    return ResizeMode.ResizeTL;
-                if (IsWithin(clientPt.X, formSelection.Left, formSelection.Right))
-                {
-                    if (IsClose(clientPt.Y, formSelection.Top, tolerance))
-                        return ResizeMode.ResizeT;
-                    if (IsClose(clientPt.Y, formSelection.Bottom, tolerance))
-                        return ResizeMode.ResizeB;
-                }
+            var handle = GetRectangleResizeMode(clientPt, formSelection, GetResizeGripTolerance(formSelection));
+            if (handle != ResizeMode.None)
+                return handle;
+            return formSelection.Contains(clientPt) ? ResizeMode.Move : ResizeMode.None;
+        }
 
-                if (IsWithin(clientPt.Y, formSelection.Top, formSelection.Bottom))
-                {
-                    if (IsClose(clientPt.X, formSelection.Left, tolerance))
-                        return ResizeMode.ResizeL;
-                    if (IsClose(clientPt.X, formSelection.Right, tolerance))
-                        return ResizeMode.ResizeR;
-                }
+        private static ResizeMode GetRectangleResizeMode(Point clientPt, Rectangle bounds, int tolerance)
+        {
+            if (tolerance <= 0 || bounds.Width <= 0 || bounds.Height <= 0)
+                return ResizeMode.None;
+
+            // Keep the outside band usable even when the canvas is zoomed out. Cap the
+            // inside band to keep adjacent corners from claiming each other's hit areas.
+            int horizontal = Math.Min(tolerance, Math.Max(1, bounds.Width / 3));
+            int vertical = Math.Min(tolerance, Math.Max(1, bounds.Height / 3));
+            bool left = IsClose(clientPt.X, bounds.Left, clientPt.X < bounds.Left ? tolerance : horizontal);
+            bool right = IsClose(clientPt.X, bounds.Right, clientPt.X > bounds.Right ? tolerance : horizontal);
+            bool top = IsClose(clientPt.Y, bounds.Top, clientPt.Y < bounds.Top ? tolerance : vertical);
+            bool bottom = IsClose(clientPt.Y, bounds.Bottom, clientPt.Y > bounds.Bottom ? tolerance : vertical);
+            if (top && right)
+                return ResizeMode.ResizeTR;
+            if (bottom && right)
+                return ResizeMode.ResizeBR;
+            if (bottom && left)
+                return ResizeMode.ResizeBL;
+            if (top && left)
+                return ResizeMode.ResizeTL;
+            if (IsWithin(clientPt.X, bounds.Left, bounds.Right))
+            {
+                if (top)
+                    return ResizeMode.ResizeT;
+                if (bottom)
+                    return ResizeMode.ResizeB;
             }
 
-            if (formSelection.Contains(clientPt))
-                return ResizeMode.Move;
+            if (IsWithin(clientPt.Y, bounds.Top, bounds.Bottom))
+            {
+                if (left)
+                    return ResizeMode.ResizeL;
+                if (right)
+                    return ResizeMode.ResizeR;
+            }
             return ResizeMode.None;
         }
 
         private void ViewportMouseDoubleClick(object? sender, MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left)
+            if (e.Button == MouseButtons.Left && !IsExpandingCanvas)
             {
                 HandleTextToolDoubleClick(ViewportToImage(e.Location), e.Location);
             }
@@ -746,35 +757,28 @@ namespace screenzap
                 return;
             }
 
+            var selectionGrip = e.Button == MouseButtons.Left ? GetResizeMode(e.Location) : ResizeMode.None;
+            if (e.Button == MouseButtons.Left && selectionGrip == ResizeMode.None)
+            {
+                var canvasGrip = GetCanvasResizeMode(e.Location);
+                if (canvasGrip != ResizeMode.None)
+                {
+                    BeginCanvasExpansion(canvasGrip, e.Location);
+                    return;
+                }
+            }
+
             // Click landed on empty canvas in Move mode → deselect any selected content
             // (layer, text annotation, shape annotation) and fall through to the existing
             // rubber-band/resize/pan behavior.
             if (e.Button == MouseButtons.Left)
-            {
-                bool changed = DeselectImageLayerIfAny();
-                if (selectedTextAnnotation != null)
-                {
-                    SelectTextAnnotation(null);
-                    changed = true;
-                }
-
-                if (selectedAnnotation != null)
-                {
-                    SelectAnnotation(null);
-                    changed = true;
-                }
-
-                if (changed)
-                {
-                    viewport.Invalidate();
-                }
-            }
+                DeselectContentOnEmptyCanvas();
 
             MouseInPixel = cursorPixel;
             MouseOutPixel = MouseInPixel;
             if (e.Button == MouseButtons.Left)
             {
-                rzMode = GetResizeMode(e.Location);
+                rzMode = selectionGrip;
                 // Recorded for grips too: a press inside the marquee that never travels is a
                 // click, and a click dismisses the marquee wherever it lands (see mouse-up).
                 rubberBandStartClient = e.Location;
@@ -796,10 +800,35 @@ namespace screenzap
             }
         }
 
+        private void DeselectContentOnEmptyCanvas()
+        {
+            bool changed = DeselectImageLayerIfAny();
+            if (selectedTextAnnotation != null)
+            {
+                SelectTextAnnotation(null);
+                changed = true;
+            }
+
+            if (selectedAnnotation != null)
+            {
+                SelectAnnotation(null);
+                changed = true;
+            }
+
+            if (changed)
+                viewport.Invalidate();
+        }
+
         private void ViewportMouseMove(object sender, MouseEventArgs e)
         {
             pointerPosition = e.Location;
             pointerButtons = e.Button;
+            if (IsExpandingCanvas)
+            {
+                UpdateCanvasExpansion(e.Location);
+                return;
+            }
+
             if (isStraightenToolActive)
             {
                 Cursor = HitTestStraightenCorner(e.Location) >= 0 ? EditorCursor.SizeAll : EditorCursor.Cross;
@@ -967,6 +996,8 @@ namespace screenzap
             else
             {
                 var hoverResizeMode = GetResizeMode(e.Location);
+                if (hoverResizeMode == ResizeMode.None)
+                    hoverResizeMode = GetCanvasResizeMode(e.Location);
                 if (hoverResizeMode != ResizeMode.None)
                 {
                     Cursor = ResizeCursors[hoverResizeMode];
@@ -982,6 +1013,12 @@ namespace screenzap
         {
             pointerPosition = e.Location;
             pointerButtons = MouseButtons.None;
+            if (e.Button == MouseButtons.Left && IsExpandingCanvas)
+            {
+                EndCanvasExpansion(e.Location);
+                return;
+            }
+
             if (isStraightenToolActive)
             {
                 if (e.Button == MouseButtons.Left && isStraightenDragging)
@@ -1061,6 +1098,7 @@ namespace screenzap
 
         private void ViewportPaint(object? sender, ViewportPaintEventArgs e)
         {
+            DrawCanvasResizeOverlay(e.Graphics);
             if (isDrawingRubberBand)
             {
                 var rubberBand = ClampToImage(GetNormalizedRect(MouseInPixel, MouseOutPixel));

@@ -49,7 +49,6 @@ namespace screenzap
         private readonly UndoRedo undoStack = new UndoRedo();
         private const string WindowTitleBase = "Screenzap Image Editor";
         private const int OptimizeTextBlurRadius = 100;
-        private const int ExpandCanvasPaddingPixels = 8;
         private DateTime? bufferTimestamp;
         private string? currentSavePath;
         private bool isPlaceholderImage;
@@ -205,6 +204,7 @@ namespace screenzap
         {
             if (imgData == null)
                 return;
+            CancelCanvasExpansion();
             synchronizedHistoryItem = null;
             LogViewportDebug($"=== LoadImage START: imgData.Size={imgData.Size}, treatAsPlaceholder={treatAsPlaceholder} ===");
             LogViewportDebug($"LoadImage: current viewport.ClientSize={viewport.ClientSize}, panOffset={viewport.Metrics.PanOffset}");
@@ -589,89 +589,6 @@ namespace screenzap
         private bool ExecuteStraighten()
         {
             return ActivateStraightenTool();
-        }
-
-        private bool ExecuteExpandCanvas()
-        {
-            if (!HasEditableImage || viewport.Image == null)
-            {
-                return false;
-            }
-
-            var sourceImage = viewport.Image;
-            if (sourceImage.Width <= 0 || sourceImage.Height <= 0)
-            {
-                return false;
-            }
-
-            var padding = ExpandCanvasPaddingPixels;
-            var beforeImage = new Bitmap(sourceImage);
-            var selectionBefore = Selection;
-            var annotationStateBefore = CloneAnnotations();
-            var textStateBefore = CloneTextAnnotations();
-            var layerStateBefore = CloneLayers();
-            var expandedWidth = sourceImage.Width + (padding * 2);
-            var expandedHeight = sourceImage.Height + (padding * 2);
-            var afterSnapshot = new Bitmap(expandedWidth, expandedHeight, PixelFormat.Format32bppArgb);
-            using (var g = Graphics.FromImage(afterSnapshot))
-            {
-                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
-                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
-                g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
-                g.DrawImage(sourceImage, new Rectangle(padding, padding, sourceImage.Width, sourceImage.Height), new Rectangle(0, 0, sourceImage.Width, sourceImage.Height), GraphicsUnit.Pixel);
-                g.DrawImage(sourceImage, new Rectangle(0, padding, padding, sourceImage.Height), new Rectangle(0, 0, 1, sourceImage.Height), GraphicsUnit.Pixel);
-                g.DrawImage(sourceImage, new Rectangle(padding + sourceImage.Width, padding, padding, sourceImage.Height), new Rectangle(sourceImage.Width - 1, 0, 1, sourceImage.Height), GraphicsUnit.Pixel);
-                g.DrawImage(sourceImage, new Rectangle(padding, 0, sourceImage.Width, padding), new Rectangle(0, 0, sourceImage.Width, 1), GraphicsUnit.Pixel);
-                g.DrawImage(sourceImage, new Rectangle(padding, padding + sourceImage.Height, sourceImage.Width, padding), new Rectangle(0, sourceImage.Height - 1, sourceImage.Width, 1), GraphicsUnit.Pixel);
-                g.DrawImage(sourceImage, new Rectangle(0, 0, padding, padding), new Rectangle(0, 0, 1, 1), GraphicsUnit.Pixel);
-                g.DrawImage(sourceImage, new Rectangle(padding + sourceImage.Width, 0, padding, padding), new Rectangle(sourceImage.Width - 1, 0, 1, 1), GraphicsUnit.Pixel);
-                g.DrawImage(sourceImage, new Rectangle(0, padding + sourceImage.Height, padding, padding), new Rectangle(0, sourceImage.Height - 1, 1, 1), GraphicsUnit.Pixel);
-                g.DrawImage(sourceImage, new Rectangle(padding + sourceImage.Width, padding + sourceImage.Height, padding, padding), new Rectangle(sourceImage.Width - 1, sourceImage.Height - 1, 1, 1), GraphicsUnit.Pixel);
-            }
-
-            var newImage = new Bitmap(afterSnapshot);
-            var currentZoom = ZoomLevel;
-            viewport.Image = newImage;
-            ZoomLevel = currentZoom;
-            viewport.ClampPan();
-            RecenterViewportAfterImageChange(resizeWindow: true);
-            var offset = new Point(padding, padding);
-            if (!Selection.IsEmpty)
-            {
-                Selection = new Rectangle(Selection.Location.Add(offset), Selection.Size);
-            }
-
-            for (int index = 0; index < annotationShapes.Count; index++)
-            {
-                var shape = annotationShapes[index];
-                shape.Start = shape.Start.Add(offset);
-                shape.End = shape.End.Add(offset);
-            }
-
-            for (int index = 0; index < textAnnotations.Count; index++)
-            {
-                var annotation = textAnnotations[index];
-                annotation.Position = annotation.Position.Add(offset);
-            }
-
-            // Floating image layers hold absolute canvas coordinates, so they must move with the
-            // content by the same top-left offset (same fix as cropping — see ApplyCropToImageLayers).
-            for (int index = 0; index < imageLayers.Count; index++)
-            {
-                var layer = imageLayers[index];
-                var frame = layer.Frame;
-                frame.X += offset.X;
-                frame.Y += offset.Y;
-                layer.Frame = frame;
-            }
-
-            var selectionAfter = Selection;
-            var annotationStateAfter = CloneAnnotations();
-            var textStateAfter = CloneTextAnnotations();
-            var layerStateAfter = CloneLayers();
-            PushUndoStep(Rectangle.Empty, beforeImage, afterSnapshot, selectionBefore, selectionAfter, true, annotationStateBefore, annotationStateAfter, textStateBefore, textStateAfter, layerStateBefore, layerStateAfter);
-            viewport.Invalidate();
-            return true;
         }
 
         private static Bitmap CreateOptimizedForTextCopy(Bitmap source)
@@ -1100,6 +1017,9 @@ namespace screenzap
 
         private bool HandleNavigationKey(Keys keyData)
         {
+            if (IsExpandingCanvas)
+                return false;
+
             if (activeTextAnnotation?.IsEditing == true && (keyData & Keys.KeyCode)is Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Home or Keys.End)
             {
                 var args = new KeyEventArgs(keyData);
@@ -1126,6 +1046,15 @@ namespace screenzap
 
         private void HandleKeyDown(object sender, KeyEventArgs e)
         {
+            if (IsExpandingCanvas)
+            {
+                if (e.KeyCode == Keys.Escape)
+                    CancelCanvasExpansion();
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+                return;
+            }
+
             // Modal tools own the keyboard: while straighten/censor/free-rotate is engaged only
             // their confirm/cancel (and censor's select-all) keys act, and everything else is
             // swallowed. These run BEFORE the text/annotation handlers so a selection left
@@ -2309,7 +2238,10 @@ namespace screenzap
                 return;
             }
 
-            var scale = Math.Min((decimal)view.Width / image.Width, (decimal)view.Height / image.Height);
+            const int gripMargin = CanvasGripSize + 3;
+            int width = Math.Max(1, view.Width - 2 * gripMargin);
+            int height = Math.Max(1, view.Height - 2 * gripMargin);
+            var scale = Math.Min((decimal)width / image.Width, (decimal)height / image.Height);
             ZoomLevel = scale >= 1m ? 1m : Math.Round(scale, 3, MidpointRounding.ToZero);
             viewport.CenterImage();
         }

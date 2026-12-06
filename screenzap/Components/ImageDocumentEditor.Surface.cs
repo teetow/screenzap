@@ -65,8 +65,19 @@ public partial class ImageDocumentEditor
         Cursor = EditorCursor.Default;
     }
 
+    internal void SurfacePointerCaptureLost(Point point, MouseButtons button)
+    {
+        if (CancelCanvasExpansion())
+            pointerButtons = MouseButtons.None;
+        else
+            SurfacePointer(2, point, button);
+    }
+
     internal void SurfaceWheel(Point point, int delta)
     {
+        if (IsExpandingCanvas)
+            return;
+
         viewport.ZoomAround(delta > 0 ? FindZoomIn(SurfaceZoom) : FindZoomOut(SurfaceZoom), point);
         _zoomlevel = viewport.ZoomLevel;
     }
