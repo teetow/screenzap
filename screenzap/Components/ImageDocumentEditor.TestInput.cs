@@ -325,7 +325,7 @@ namespace screenzap
 
         internal float TestGetLayerRotationDeg(int index) => imageLayers[index].RotationDeg;
         internal void TestSetLayerRotationDeg(int index, float deg) => imageLayers[index].RotationDeg = deg;
-        internal ImageLayerHandle TestActiveLayerHandle => activeLayerHandle;
+        internal ResizeMode TestActiveLayerHandle => activeLayerHandle;
 
         internal string TestDescribeUndoStack()
         {

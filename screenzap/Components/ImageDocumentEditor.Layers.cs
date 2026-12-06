@@ -9,27 +9,12 @@ using screenzap.Components;
 
 namespace screenzap
 {
-    internal enum ImageLayerHandle
-    {
-        None,
-        Body,
-        TopLeft,
-        Top,
-        TopRight,
-        Right,
-        BottomRight,
-        Bottom,
-        BottomLeft,
-        Left,
-        Rotate
-    }
-
     public partial class ImageDocumentEditor
     {
         private readonly List<ImageLayer> imageLayers = new List<ImageLayer>();
         private int selectedLayerIndex = -1;
         private bool isLayerInteractionActive;
-        private ImageLayerHandle activeLayerHandle = ImageLayerHandle.None;
+        private ResizeMode activeLayerHandle;
         private Point layerInteractionOriginPixel;
         private RectangleF layerInteractionStartFrame;
         private RectangleF layerInteractionStartFill;
@@ -38,7 +23,7 @@ namespace screenzap
         private bool layerChangedDuringInteraction;
         private bool? isLayerCropModifierHeld_TestOverride;
         // Handle dimensions in screen pixels (constant regardless of zoom).
-        private const float LayerHandleScreenSize = 8f;
+        private const float LayerHandleScreenSize = 10f;
         private const float LayerRotationHandleScreenOffset = 28f;
         internal int ImageLayerCountForTests => imageLayers.Count;
 
@@ -72,7 +57,7 @@ namespace screenzap
         internal bool ApplyFloatingPasteForTests() => ApplyFloatingPaste();
         internal bool BeginLayerInteractionForTests(Point pixelPoint)
         {
-            return TryBeginLayerInteraction(pixelPoint);
+            return TryBeginLayerInteraction(pixelPoint, pixelPoint);
         }
 
         internal void UpdateLayerInteractionForTests(Point pixelPoint)
@@ -157,7 +142,7 @@ namespace screenzap
         private void ResetLayerInteractionState()
         {
             isLayerInteractionActive = false;
-            activeLayerHandle = ImageLayerHandle.None;
+            activeLayerHandle = ResizeMode.None;
             layerChangedDuringInteraction = false;
             if (layerInteractionLayersBefore != null)
             {
@@ -233,69 +218,26 @@ namespace screenzap
             return new PointF((float)(dx * cos - dy * sin) + cx, (float)(dx * sin + dy * cos) + cy);
         }
 
-        private ImageLayerHandle HitTestSelectedLayerHandle(Point pixelPoint)
+        private ResizeMode HitTestSelectedLayerHandle(PointF pixelPoint)
         {
             if (selectedLayerIndex < 0 || selectedLayerIndex >= imageLayers.Count)
-            {
-                return ImageLayerHandle.None;
-            }
+                return ResizeMode.None;
 
             var layer = imageLayers[selectedLayerIndex];
-            float zoom = viewport != null ? (float)viewport.ZoomLevel : 1f;
-            if (zoom <= 0f)
-                zoom = 1f;
-            float screenTol = LayerHandleScreenSize / 2f;
-            float tol = screenTol / zoom;
-            // Rotate the test point into the layer's local (unrotated) space for resize handles.
-            var f = layer.Frame;
-            var localPt = layer.RotationDeg == 0f ? (PointF)pixelPoint : RotatePointAroundCenter(pixelPoint, f, -layer.RotationDeg);
-            // Corners first (smaller bullseye), then edges.
-            if (IsNearF(localPt, new PointF(f.Left, f.Top), tol))
-                return ImageLayerHandle.TopLeft;
-            if (IsNearF(localPt, new PointF(f.Right, f.Top), tol))
-                return ImageLayerHandle.TopRight;
-            if (IsNearF(localPt, new PointF(f.Right, f.Bottom), tol))
-                return ImageLayerHandle.BottomRight;
-            if (IsNearF(localPt, new PointF(f.Left, f.Bottom), tol))
-                return ImageLayerHandle.BottomLeft;
-            if (System.Math.Abs(localPt.Y - f.Top) <= tol && localPt.X >= f.Left && localPt.X <= f.Right)
-                return ImageLayerHandle.Top;
-            if (System.Math.Abs(localPt.Y - f.Bottom) <= tol && localPt.X >= f.Left && localPt.X <= f.Right)
-                return ImageLayerHandle.Bottom;
-            if (System.Math.Abs(localPt.X - f.Left) <= tol && localPt.Y >= f.Top && localPt.Y <= f.Bottom)
-                return ImageLayerHandle.Left;
-            if (System.Math.Abs(localPt.X - f.Right) <= tol && localPt.Y >= f.Top && localPt.Y <= f.Bottom)
-                return ImageLayerHandle.Right;
-            // Rotation handle: located LayerRotationHandleScreenOffset pixels above the
-            // top-center in the layer's local space (same point regardless of rotation because
-            // the test point has already been unrotated above).
-            float rotHandleImageY = f.Top - LayerRotationHandleScreenOffset / zoom;
-            float rotHandleTol = screenTol * 1.5f / zoom;
-            if (IsNearF(localPt, new PointF(f.Left + f.Width / 2f, rotHandleImageY), rotHandleTol))
-                return ImageLayerHandle.Rotate;
-            return ImageLayerHandle.None;
+            float zoom = (float)viewport.ZoomLevel;
+            var frame = layer.Frame;
+            var local = RotatePointAroundCenter(pixelPoint, frame, -layer.RotationDeg);
+            var grip = GetRectangleResizeMode(local, frame, (LayerHandleScreenSize / 2f + 0.5f) / zoom);
+            if (grip != ResizeMode.None)
+                return grip;
+
+            float rotationHandleY = frame.Top - LayerRotationHandleScreenOffset / zoom;
+            float rotationTolerance = 6f / zoom;
+            return IsClose(local.X, frame.Left + frame.Width / 2f, rotationTolerance) &&
+                IsClose(local.Y, rotationHandleY, rotationTolerance) ? ResizeMode.Rotate : ResizeMode.None;
         }
 
-        private float HandleHitToleranceImagePixels()
-        {
-            float zoom = viewport != null ? (float)viewport.ZoomLevel : 1f;
-            if (zoom <= 0f)
-                zoom = 1f;
-            return (LayerHandleScreenSize / 2f) / zoom;
-        }
-
-        private static bool IsNear(Point p, PointF target, float tol)
-        {
-            return System.Math.Abs(p.X - target.X) <= tol && System.Math.Abs(p.Y - target.Y) <= tol;
-        }
-
-        private static bool IsNearF(PointF p, PointF target, float tol)
-        {
-            return System.Math.Abs(p.X - target.X) <= tol && System.Math.Abs(p.Y - target.Y) <= tol;
-        }
-
-        private static bool IsCornerHandle(ImageLayerHandle h) => h == ImageLayerHandle.TopLeft || h == ImageLayerHandle.TopRight || h == ImageLayerHandle.BottomLeft || h == ImageLayerHandle.BottomRight;
-        private bool TryBeginLayerInteraction(Point pixelPoint)
+        private bool TryBeginLayerInteraction(Point pixelPoint, PointF precisePixel)
         {
             // Hit-test priority (Figma-ish):
             //  1. If the click is INSIDE the body of a layer that isn't the selected one,
@@ -308,13 +250,13 @@ namespace screenzap
             if (topMostBody != null && topMostBody.Value != selectedLayerIndex)
             {
                 SelectImageLayer(topMostBody.Value);
-                activeLayerHandle = ImageLayerHandle.Body;
+                activeLayerHandle = ResizeMode.Move;
                 BeginInteraction(pixelPoint);
                 return true;
             }
 
-            var handle = HitTestSelectedLayerHandle(pixelPoint);
-            if (handle != ImageLayerHandle.None)
+            var handle = HitTestSelectedLayerHandle(precisePixel);
+            if (handle != ResizeMode.None)
             {
                 activeLayerHandle = handle;
                 BeginInteraction(pixelPoint);
@@ -325,7 +267,7 @@ namespace screenzap
             {
                 // Body hit on the already-selected layer.
                 SelectImageLayer(topMostBody.Value);
-                activeLayerHandle = ImageLayerHandle.Body;
+                activeLayerHandle = ResizeMode.Move;
                 BeginInteraction(pixelPoint);
                 return true;
             }
@@ -350,7 +292,7 @@ namespace screenzap
             if (!isLayerInteractionActive || selectedLayerIndex < 0)
                 return;
             // Rotation is handled separately — it only updates RotationDeg, not Frame.
-            if (activeLayerHandle == ImageLayerHandle.Rotate)
+            if (activeLayerHandle == ResizeMode.Rotate)
             {
                 float lx = layerInteractionStartFrame.X + layerInteractionStartFrame.Width / 2f;
                 float ly = layerInteractionStartFrame.Y + layerInteractionStartFrame.Height / 2f;
@@ -380,7 +322,7 @@ namespace screenzap
             float dy = pixelPoint.Y - layerInteractionOriginPixel.Y;
             var start = layerInteractionStartFrame;
             var layer = imageLayers[selectedLayerIndex];
-            if (activeLayerHandle == ImageLayerHandle.Body)
+            if (activeLayerHandle == ResizeMode.Move)
             {
                 var moved = new RectangleF(start.X + dx, start.Y + dy, start.Width, start.Height);
                 if (layer.Frame != moved)
@@ -393,85 +335,56 @@ namespace screenzap
                 return;
             }
 
-            bool isCropping = activeLayerHandle != ImageLayerHandle.Body && IsLayerCropModifierDown;
-            if (isCropping)
-            {
-                ApplyLayerCropDrag(layer, pixelPoint);
+            bool cropping = IsLayerCropModifierDown;
+            bool corner = activeLayerHandle is ResizeMode.ResizeTL or ResizeMode.ResizeTR or ResizeMode.ResizeBL or ResizeMode.ResizeBR;
+            bool proportional = IsShiftModifierDown() || (!cropping && corner && LayerAspectRatioLocked);
+            var delta = RotateVector(new PointF(dx, dy), -layerInteractionStartRotation);
+            var fill = layerInteractionStartFill;
+            if (cropping && (fill.Width <= 0f || fill.Height <= 0f))
                 return;
+
+            RectangleF? limit = null;
+            float sourcePerFrameX = fill.Width / start.Width;
+            float sourcePerFrameY = fill.Height / start.Height;
+            if (cropping)
+            {
+                // In layer coordinates, the source bitmap is the outer limit of a crop.
+                limit = RectangleF.FromLTRB(start.Left - fill.Left / sourcePerFrameX,
+                    start.Top - fill.Top / sourcePerFrameY,
+                    start.Right + (layer.Source.Width - fill.Right) / sourcePerFrameX,
+                    start.Bottom + (layer.Source.Height - fill.Bottom) / sourcePerFrameY);
             }
 
-            // Shift inverts the aspect lock for the drag: free resize while the lock
-            // is on (the default), proportional while it's off.
-            bool preserveAspect = IsCornerHandle(activeLayerHandle) && (LayerAspectRatioLocked ^ IsLayerAspectInvertModifierDown);
-            GetLayerResizeDimensions(pixelPoint, preserveAspect, out float targetWidth, out float targetHeight);
-            var next = CreateAnchoredResizeFrame(targetWidth, targetHeight);
-            if (layer.Frame != next)
+            var next = ResizeBounds(start, activeLayerHandle, delta, proportional, IsAltModifierDown(), limit);
+            if (cropping)
             {
-                layer.Frame = next;
-                layerChangedDuringInteraction = true;
-                viewport?.Invalidate();
+                fill = RectangleF.FromLTRB(
+                    Math.Clamp(fill.Left + (next.Left - start.Left) * sourcePerFrameX, 0f, layer.Source.Width),
+                    Math.Clamp(fill.Top + (next.Top - start.Top) * sourcePerFrameY, 0f, layer.Source.Height),
+                    Math.Clamp(fill.Right + (next.Right - start.Right) * sourcePerFrameX, 0f, layer.Source.Width),
+                    Math.Clamp(fill.Bottom + (next.Bottom - start.Bottom) * sourcePerFrameY, 0f, layer.Source.Height));
             }
+
+            // The resize is calculated in the original layer axes. Rotate the center
+            // displacement back into canvas coordinates to preserve the visual anchor.
+            var centerShift = new PointF(next.X - start.X + (next.Width - start.Width) / 2f,
+                next.Y - start.Y + (next.Height - start.Height) / 2f);
+            var worldShift = RotateVector(centerShift, layerInteractionStartRotation);
+            next.Location = new PointF(start.X + worldShift.X - (next.Width - start.Width) / 2f,
+                start.Y + worldShift.Y - (next.Height - start.Height) / 2f);
+            if (layer.Frame == next && layer.Fill == fill)
+                return;
+
+            layer.Frame = next;
+            layer.Fill = fill;
+            layerChangedDuringInteraction = true;
+            viewport.Invalidate();
         }
 
-        private bool IsLayerCropModifierDown => isLayerCropModifierHeld_TestOverride ?? ModifierKeys.HasFlag(System.Windows.Forms.Keys.Control);
-        private bool IsLayerAspectInvertModifierDown => isShiftHeld_TestOverride ?? ModifierKeys.HasFlag(System.Windows.Forms.Keys.Shift);
+        private bool IsLayerCropModifierDown => isLayerCropModifierHeld_TestOverride ?? ModifierKeys.HasFlag(Keys.Control);
 
         private bool layerAspectRatioLocked = true;
         private bool LayerAspectRatioLocked => layerAspectRatioLocked;
-
-        private void GetLayerResizeDimensions(Point pixelPoint, bool preserveAspect, out float targetWidth, out float targetHeight)
-        {
-            var frame = layerInteractionStartFrame;
-            float worldDx = pixelPoint.X - layerInteractionOriginPixel.X;
-            float worldDy = pixelPoint.Y - layerInteractionOriginPixel.Y;
-            double radians = layerInteractionStartRotation * Math.PI / 180.0;
-            float cos = (float)Math.Cos(radians);
-            float sin = (float)Math.Sin(radians);
-            // Project the pointer delta onto the layer's own rotated axes. Applying canvas
-            // X/Y directly to Frame sides made a rotated resize drift away from its fixed handle.
-            float localDx = worldDx * cos + worldDy * sin;
-            float localDy = -worldDx * sin + worldDy * cos;
-            targetWidth = frame.Width;
-            targetHeight = frame.Height;
-            if (HandleMovesLeft(activeLayerHandle))
-                targetWidth -= localDx;
-            if (HandleMovesRight(activeLayerHandle))
-                targetWidth += localDx;
-            if (HandleMovesTop(activeLayerHandle))
-                targetHeight -= localDy;
-            if (HandleMovesBottom(activeLayerHandle))
-                targetHeight += localDy;
-            if (preserveAspect && frame.Width > 0f && frame.Height > 0f)
-            {
-                float scaleByWidth = targetWidth / frame.Width;
-                float scaleByHeight = targetHeight / frame.Height;
-                float scale = Math.Abs(scaleByWidth - 1f) >= Math.Abs(scaleByHeight - 1f) ? scaleByWidth : scaleByHeight;
-                scale = Math.Max(0.001f, scale);
-                targetWidth = frame.Width * scale;
-                targetHeight = frame.Height * scale;
-            }
-
-            targetWidth = Math.Max(1f, targetWidth);
-            targetHeight = Math.Max(1f, targetHeight);
-        }
-
-        private RectangleF CreateAnchoredResizeFrame(float width, float height)
-        {
-            var start = layerInteractionStartFrame;
-            var startCenter = new PointF(start.X + start.Width / 2f, start.Y + start.Height / 2f);
-            var originalFixedOffset = GetResizeFixedAnchorOffset(start.Width, start.Height, activeLayerHandle);
-            var fixedAnchor = Add(startCenter, RotateVector(originalFixedOffset, layerInteractionStartRotation));
-            var newFixedOffset = GetResizeFixedAnchorOffset(width, height, activeLayerHandle);
-            var newCenter = Subtract(fixedAnchor, RotateVector(newFixedOffset, layerInteractionStartRotation));
-            return new RectangleF(newCenter.X - width / 2f, newCenter.Y - height / 2f, width, height);
-        }
-
-        private static PointF GetResizeFixedAnchorOffset(float width, float height, ImageLayerHandle draggedHandle)
-        {
-            float x = HandleMovesLeft(draggedHandle) ? width / 2f : HandleMovesRight(draggedHandle) ? -width / 2f : 0f;
-            float y = HandleMovesTop(draggedHandle) ? height / 2f : HandleMovesBottom(draggedHandle) ? -height / 2f : 0f;
-            return new PointF(x, y);
-        }
 
         private static PointF RotateVector(PointF vector, float degrees)
         {
@@ -483,72 +396,6 @@ namespace screenzap
 
         private static PointF Add(PointF a, PointF b) => new PointF(a.X + b.X, a.Y + b.Y);
         private static PointF Subtract(PointF a, PointF b) => new PointF(a.X - b.X, a.Y - b.Y);
-        private static bool HandleMovesLeft(ImageLayerHandle handle) => handle == ImageLayerHandle.TopLeft || handle == ImageLayerHandle.BottomLeft || handle == ImageLayerHandle.Left;
-        private static bool HandleMovesRight(ImageLayerHandle handle) => handle == ImageLayerHandle.TopRight || handle == ImageLayerHandle.BottomRight || handle == ImageLayerHandle.Right;
-        private static bool HandleMovesTop(ImageLayerHandle handle) => handle == ImageLayerHandle.TopLeft || handle == ImageLayerHandle.TopRight || handle == ImageLayerHandle.Top;
-        private static bool HandleMovesBottom(ImageLayerHandle handle) => handle == ImageLayerHandle.BottomLeft || handle == ImageLayerHandle.BottomRight || handle == ImageLayerHandle.Bottom;
-        private void ApplyLayerCropDrag(ImageLayer layer, Point pixelPoint)
-        {
-            var frame = layerInteractionStartFrame;
-            var fill = layerInteractionStartFill;
-            if (frame.Width <= 0f || frame.Height <= 0f || fill.Width <= 0f || fill.Height <= 0f)
-            {
-                return;
-            }
-
-            float sourcePerFrameX = fill.Width / frame.Width;
-            float sourcePerFrameY = fill.Height / frame.Height;
-            float left = fill.Left;
-            float top = fill.Top;
-            float right = fill.Right;
-            float bottom = fill.Bottom;
-            bool movesLeft = HandleMovesLeft(activeLayerHandle);
-            bool movesRight = HandleMovesRight(activeLayerHandle);
-            bool movesTop = HandleMovesTop(activeLayerHandle);
-            bool movesBottom = HandleMovesBottom(activeLayerHandle);
-            GetLayerResizeDimensions(pixelPoint, preserveAspect: false, out float desiredWidth, out float desiredHeight);
-            // Keep the destination/source scale fixed. Moving an edge changes the source fill
-            // by the same scaled amount; clamping to Source lets an outward drag reveal pixels
-            // that were cropped earlier without ever sampling outside the pasted bitmap.
-            if (movesLeft)
-            {
-                float proposed = fill.Right - desiredWidth * sourcePerFrameX;
-                left = Math.Clamp(proposed, 0f, fill.Right - sourcePerFrameX);
-            }
-
-            if (movesRight)
-            {
-                float proposed = fill.Left + desiredWidth * sourcePerFrameX;
-                right = Math.Clamp(proposed, fill.Left + sourcePerFrameX, layer.Source.Width);
-            }
-
-            if (movesTop)
-            {
-                float proposed = fill.Bottom - desiredHeight * sourcePerFrameY;
-                top = Math.Clamp(proposed, 0f, fill.Bottom - sourcePerFrameY);
-            }
-
-            if (movesBottom)
-            {
-                float proposed = fill.Top + desiredHeight * sourcePerFrameY;
-                bottom = Math.Clamp(proposed, fill.Top + sourcePerFrameY, layer.Source.Height);
-            }
-
-            var nextFill = RectangleF.FromLTRB(left, top, right, bottom);
-            float actualWidth = nextFill.Width / sourcePerFrameX;
-            float actualHeight = nextFill.Height / sourcePerFrameY;
-            var nextFrame = CreateAnchoredResizeFrame(actualWidth, actualHeight);
-            if (layer.Frame == nextFrame && layer.Fill == nextFill)
-            {
-                return;
-            }
-
-            layer.Frame = nextFrame;
-            layer.Fill = nextFill;
-            layerChangedDuringInteraction = true;
-            viewport?.Invalidate();
-        }
-
         private void EndLayerInteraction()
         {
             if (!isLayerInteractionActive)
@@ -557,9 +404,7 @@ namespace screenzap
             }
 
             isLayerInteractionActive = false;
-            var handleAtBegin = activeLayerHandle;
-            activeLayerHandle = ImageLayerHandle.None;
-            _ = handleAtBegin; // currently unused; kept for future per-handle metadata.
+            activeLayerHandle = ResizeMode.None;
             CommitLayerInteractionUndo();
         }
 
@@ -1010,24 +855,6 @@ namespace screenzap
             Bitmap? baseClone = viewport?.Image is Bitmap before ? new Bitmap(before) : null;
             Bitmap? baseClone2 = viewport?.Image is Bitmap after ? new Bitmap(after) : null;
             PushUndoStep(Rectangle.Empty, baseClone, baseClone2, Selection, Selection, replacesImage: baseClone != null, shapesBefore: null, shapesAfter: null, textsBefore: null, textsAfter: null, layersBefore: layersBefore, layersAfter: layersAfter);
-        }
-
-        private static EditorCursor CursorForLayerHandle(ImageLayerHandle handle)
-        {
-            return handle switch
-            {
-                ImageLayerHandle.Body => EditorCursor.SizeAll,
-                ImageLayerHandle.TopLeft => EditorCursor.SizeNWSE,
-                ImageLayerHandle.BottomRight => EditorCursor.SizeNWSE,
-                ImageLayerHandle.TopRight => EditorCursor.SizeNESW,
-                ImageLayerHandle.BottomLeft => EditorCursor.SizeNESW,
-                ImageLayerHandle.Top => EditorCursor.SizeNS,
-                ImageLayerHandle.Bottom => EditorCursor.SizeNS,
-                ImageLayerHandle.Left => EditorCursor.SizeWE,
-                ImageLayerHandle.Right => EditorCursor.SizeWE,
-                ImageLayerHandle.Rotate => EditorCursor.Cross,
-                _ => EditorCursor.Default,
-            };
         }
     }
 }

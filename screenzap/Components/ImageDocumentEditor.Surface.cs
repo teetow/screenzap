@@ -67,7 +67,7 @@ public partial class ImageDocumentEditor
 
     internal void SurfacePointerCaptureLost(Point point, MouseButtons button)
     {
-        if (CancelCanvasExpansion())
+        if (CancelCanvasResize())
             pointerButtons = MouseButtons.None;
         else
             SurfacePointer(2, point, button);
@@ -75,7 +75,7 @@ public partial class ImageDocumentEditor
 
     internal void SurfaceWheel(Point point, int delta)
     {
-        if (IsExpandingCanvas)
+        if (IsResizingCanvas)
             return;
 
         viewport.ZoomAround(delta > 0 ? FindZoomIn(SurfaceZoom) : FindZoomOut(SurfaceZoom), point);

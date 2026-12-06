@@ -132,7 +132,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         canvas.KeyDown += (_, e) =>
         {
             var keys = KeyData(e.Key);
-            if (editor.IsExpandingCanvas) e.Handled = editor.SurfaceKey(keys);
+            if (editor.IsResizingCanvas) e.Handled = editor.SurfaceKey(keys);
             else if (editor.SurfaceColorAdjusting && !editor.SurfaceEditingText && keys is System.Windows.Forms.Keys.Enter or System.Windows.Forms.Keys.Escape) { EndColorAdjustment(keys == System.Windows.Forms.Keys.Enter); e.Handled = true; }
             else if (keys == (System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Enter)) { Execute(EditorCommandId.CommitEdits); e.Handled = true; }
             else if (keys == (System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.R)) { Execute(EditorCommandId.Reload); e.Handled = true; }

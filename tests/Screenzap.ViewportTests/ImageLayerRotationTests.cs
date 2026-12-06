@@ -95,7 +95,7 @@ namespace Screenzap.ViewportTests
                 // Begin interaction at the rotation handle position.
                 bool began = editor.BeginLayerInteractionForTests(rotHandle);
                 Assert.True(began);
-                Assert.Equal(screenzap.ImageLayerHandle.Rotate, editor.TestActiveLayerHandle);
+                Assert.Equal(screenzap.ResizeMode.Rotate, editor.TestActiveLayerHandle);
 
                 // Drag to the right from top: this is roughly a 90° rotation.
                 int radius = (int)(f.Height / 2f + 28);

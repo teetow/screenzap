@@ -87,6 +87,91 @@ namespace Screenzap.ViewportTests
             });
         }
 
+        [Theory]
+        [InlineData(8, 6, false, false, 8, 6, 32, 14)]
+        [InlineData(8, -6, false, false, 8, -6, 32, 26)]
+        [InlineData(8, 2, true, false, 8, 4, 32, 16)]
+        [InlineData(8, 3, false, true, 8, 3, 24, 14)]
+        [InlineData(8, 2, true, true, 8, 4, 24, 12)]
+        [InlineData(100, 100, false, false, 39, 19, 1, 1)]
+        public void DragCornerInward_CropsPixelsAndSupportsMixedDirectionsAndModifiers(
+            int dx, int dy, bool shift, bool alt, int left, int top, int width, int height)
+        {
+            StaTest.Run(() =>
+            {
+                using var editor = EditorFixture.WithCanvas(40, 20, graphics =>
+                {
+                    graphics.FillRectangle(Brushes.Red, 0, 0, 14, 8);
+                    graphics.FillRectangle(Brushes.Green, 14, 0, 26, 8);
+                    graphics.FillRectangle(Brushes.Blue, 0, 8, 14, 12);
+                }, viewportSize: new Size(200, 160));
+                using var before = editor.CloneBaseBitmapForTests()!;
+                var grab = editor.TestImagePixelToClient(Point.Empty);
+                var drop = new Point(grab.X + dx, grab.Y + dy);
+                editor.TestSetShiftHeld(shift);
+                editor.TestSetAltHeld(alt);
+                editor.SurfacePointer(0, grab, MouseButtons.Left);
+                editor.SurfacePointer(1, drop, MouseButtons.Left);
+                Assert.Equal(before.Size, editor.SurfaceImageSize);
+                editor.SurfacePointer(2, drop, MouseButtons.Left);
+
+                Assert.Equal(new Size(width, height), editor.SurfaceImageSize);
+                Assert.Equal(new Point(grab.X + left, grab.Y + top), editor.TestImagePixelToClient(Point.Empty));
+                using var after = editor.CloneBaseBitmapForTests()!;
+                for (int y = 0; y < after.Height; y++)
+                {
+                    for (int x = 0; x < after.Width; x++)
+                    {
+                        var expected = before.GetPixel(Math.Clamp(x + left, 0, before.Width - 1), Math.Clamp(y + top, 0, before.Height - 1));
+                        Assert.Equal(expected.ToArgb(), after.GetPixel(x, y).ToArgb());
+                    }
+                }
+
+                var presenter = (IClipboardDocumentPresenter)editor;
+                Assert.True(presenter.TryExecute(EditorCommandId.Undo));
+                Assert.Equal(before.Size, editor.SurfaceImageSize);
+                Assert.True(presenter.TryExecute(EditorCommandId.Redo));
+                Assert.Equal(new Size(width, height), editor.SurfaceImageSize);
+            });
+        }
+
+        [Fact]
+        public void ShrinkCanvas_ClipsTheSelectionAndKeepsEditableOverlaysAtTheirOriginalPosition()
+        {
+            StaTest.Run(() =>
+            {
+                using var editor = EditorFixture.WithCanvas(100, 80);
+                using var pasted = new Bitmap(10, 10);
+                using (var graphics = Graphics.FromImage(pasted))
+                    graphics.Clear(Color.Red);
+                Assert.True(editor.SurfaceDropImage(pasted, editor.TestImagePixelToClient(new Point(20, 60))));
+                var layerBefore = editor.GetImageLayerFrameForTests(0);
+                var selectionBefore = new Rectangle(15, 10, 30, 20);
+                editor.SetSelectionForDiagnostics(selectionBefore);
+                editor.TestAddTextAnnotation(new Point(15, 45), "note");
+                var grab = editor.TestImagePixelToClient(new Point(0, 25));
+                var drop = new Point(grab.X + 25, grab.Y);
+
+                editor.SurfacePointer(0, grab, MouseButtons.Left);
+                editor.SurfacePointer(1, drop, MouseButtons.Left);
+                editor.SurfacePointer(2, drop, MouseButtons.Left);
+
+                Assert.Equal(new Size(75, 80), editor.SurfaceImageSize);
+                Assert.Equal(new Rectangle(0, 10, 20, 20), editor.SelectionDiagnostics.Selection);
+                Assert.Contains("pos={X=-10,Y=45}", editor.TestDescribeTextAnnotations());
+                var expectedFrame = layerBefore;
+                expectedFrame.Offset(-25, 0);
+                Assert.Equal(expectedFrame, editor.GetImageLayerFrameForTests(0));
+                using var composite = editor.BuildCompositeImageForTests();
+                Assert.Equal(new Size(75, 80), composite.Size);
+
+                Assert.True(((IClipboardDocumentPresenter)editor).TryExecute(EditorCommandId.Undo));
+                Assert.Equal(layerBefore, editor.GetImageLayerFrameForTests(0));
+                Assert.Equal(selectionBefore, editor.SelectionDiagnostics.Selection);
+                Assert.Contains("pos={X=15,Y=45}", editor.TestDescribeTextAnnotations());
+            });
+        }
+
         [Fact]
         public void DragOverlappingGrip_ResizesSelectionBeforeCanvas()
         {
@@ -103,7 +188,7 @@ namespace Screenzap.ViewportTests
                 editor.SurfacePointer(2, drop, MouseButtons.Left);
 
                 Assert.Equal(new Size(100, 60), editor.SurfaceImageSize);
-                Assert.Equal(new Rectangle(12, 10, 28, 30), editor.SelectionDiagnostics.Selection);
+                Assert.Equal(new Rectangle(14, 10, 26, 30), editor.SelectionDiagnostics.Selection);
             });
         }
 

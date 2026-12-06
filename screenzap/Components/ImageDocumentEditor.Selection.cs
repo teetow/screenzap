@@ -125,9 +125,13 @@ namespace screenzap
             {
                 ResizeMode.Move,
                 EditorCursor.SizeAll
+            },
+            {
+                ResizeMode.Rotate,
+                EditorCursor.Cross
             }
         };
-        private readonly int rzTolerance = 5;
+        private const int SelectionGripTolerance = 7;
         private decimal _zoomlevel = 1;
         private decimal ZoomLevel
         {
@@ -187,24 +191,8 @@ namespace screenzap
             Selection = new Rectangle(0, 0, 0, 0);
         }
 
-        private void SetSelectionEdge(Point pixel)
+        private void UpdateSelectionDrag(Point pixel, Point clientPoint)
         {
-            if (rzMode == ResizeMode.ResizeTL)
-                Selection = RectangleExt.fromPoints(pixel, new Point(Selection.Right, Selection.Bottom));
-            if (rzMode == ResizeMode.ResizeT)
-                Selection = RectangleExt.fromPoints(new Point(Selection.Left, pixel.Y), new Point(Selection.Right, Selection.Bottom));
-            if (rzMode == ResizeMode.ResizeTR)
-                Selection = RectangleExt.fromPoints(new Point(Selection.Left, pixel.Y), new Point(pixel.X, Selection.Bottom));
-            if (rzMode == ResizeMode.ResizeL)
-                Selection = RectangleExt.fromPoints(new Point(pixel.X, Selection.Y), new Point(Selection.Right, Selection.Bottom));
-            if (rzMode == ResizeMode.ResizeR)
-                Selection = RectangleExt.fromPoints(new Point(Selection.Left, Selection.Top), new Point(pixel.X, Selection.Bottom));
-            if (rzMode == ResizeMode.ResizeBL)
-                Selection = RectangleExt.fromPoints(new Point(pixel.X, Selection.Top), new Point(Selection.Right, pixel.Y));
-            if (rzMode == ResizeMode.ResizeB)
-                Selection = RectangleExt.fromPoints(new Point(Selection.Left, Selection.Top), new Point(Selection.Right, pixel.Y));
-            if (rzMode == ResizeMode.ResizeBR)
-                Selection = RectangleExt.fromPoints(new Point(Selection.Left, Selection.Top), pixel);
             if (rzMode == ResizeMode.Move)
             {
                 var Delta = MouseInPixel.Subtract(pixel);
@@ -214,7 +202,12 @@ namespace screenzap
                 return;
             }
 
-            Selection = ClampToImage(Selection);
+            bool proportional = IsShiftModifierDown();
+            bool symmetric = IsAltModifierDown();
+            RectangleF? limit = proportional || symmetric ? GetImageBounds() : null;
+            var resized = ResizeBounds(SelectionGrabOrigin, rzMode, GetImageDragDelta(rubberBandStartClient, clientPoint),
+                proportional, symmetric, limit, allowFlip: true);
+            Selection = ClampToImage(RoundResizeBounds(resized));
         }
 
         // Tri-state, same contract as isShiftHeld_TestOverride: null reads the keyboard.
@@ -602,17 +595,17 @@ namespace screenzap
             _zoomlevel = viewport.ZoomLevel;
         }
 
-        private static bool IsClose(int a, int b, int tolerance) => Math.Abs(a - b) < tolerance;
-        private static bool IsWithin(int val, int a, int b) => val >= Math.Min(a, b) && val <= Math.Max(a, b);
+        private static bool IsClose(float a, float b, float tolerance) => Math.Abs(a - b) < tolerance;
+        private static bool IsWithin(float val, float a, float b) => val >= a && val <= b;
         /// <summary>
         /// Screen-space width of the marquee's grip band, capped so a small selection keeps a
         /// grabbable core. Uncapped, every point of a 1px marquee sits inside a corner grip, so
         /// the grips answer first and the selection can never be moved, stamped, or cloned —
         /// exactly the case zooming in is supposed to make easy. A third of the shorter on-screen
-        /// side leaves the middle third free: a 1px marquee at 32x gets 5px grips around a 22px
-        /// core, while at 1x it gets no grips at all (zoom in to resize it).
+        /// side leaves the middle third free, while a 1px marquee at 1x can only be moved.
         /// </summary>
-        private int GetResizeGripTolerance(Rectangle clientSelection) => Math.Min(rzTolerance, Math.Min(clientSelection.Width, clientSelection.Height) / 3);
+        private static int GetResizeGripTolerance(Rectangle clientSelection) =>
+            Math.Min(SelectionGripTolerance, Math.Min(clientSelection.Width, clientSelection.Height) / 3);
         /// <summary>
         /// Which part of the marquee a cursor position lands on. <paramref name = "clientPt"/> is a
         /// raw viewport client point: the hit test deliberately does NOT route it through image
@@ -630,15 +623,15 @@ namespace screenzap
             return formSelection.Contains(clientPt) ? ResizeMode.Move : ResizeMode.None;
         }
 
-        private static ResizeMode GetRectangleResizeMode(Point clientPt, Rectangle bounds, int tolerance)
+        private static ResizeMode GetRectangleResizeMode(PointF clientPt, RectangleF bounds, float tolerance)
         {
             if (tolerance <= 0 || bounds.Width <= 0 || bounds.Height <= 0)
                 return ResizeMode.None;
 
             // Keep the outside band usable even when the canvas is zoomed out. Cap the
             // inside band to keep adjacent corners from claiming each other's hit areas.
-            int horizontal = Math.Min(tolerance, Math.Max(1, bounds.Width / 3));
-            int vertical = Math.Min(tolerance, Math.Max(1, bounds.Height / 3));
+            float horizontal = Math.Min(tolerance, bounds.Width / 3f);
+            float vertical = Math.Min(tolerance, bounds.Height / 3f);
             bool left = IsClose(clientPt.X, bounds.Left, clientPt.X < bounds.Left ? tolerance : horizontal);
             bool right = IsClose(clientPt.X, bounds.Right, clientPt.X > bounds.Right ? tolerance : horizontal);
             bool top = IsClose(clientPt.Y, bounds.Top, clientPt.Y < bounds.Top ? tolerance : vertical);
@@ -671,7 +664,7 @@ namespace screenzap
 
         private void ViewportMouseDoubleClick(object? sender, MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left && !IsExpandingCanvas)
+            if (e.Button == MouseButtons.Left && !IsResizingCanvas)
             {
                 HandleTextToolDoubleClick(ViewportToImage(e.Location), e.Location);
             }
@@ -752,7 +745,7 @@ namespace screenzap
             // (or its handle) selects it / starts drag-translate / starts drag-resize.
             // Annotations and text annotations have already had their chance above; layers sit
             // beneath them in the visual stack, so they hit-test last among content types.
-            if (e.Button == MouseButtons.Left && TryBeginLayerInteraction(cursorPixel))
+            if (e.Button == MouseButtons.Left && TryBeginLayerInteraction(cursorPixel, ViewportToImageF(e.Location)))
             {
                 return;
             }
@@ -763,7 +756,7 @@ namespace screenzap
                 var canvasGrip = GetCanvasResizeMode(e.Location);
                 if (canvasGrip != ResizeMode.None)
                 {
-                    BeginCanvasExpansion(canvasGrip, e.Location);
+                    BeginCanvasResize(canvasGrip, e.Location);
                     return;
                 }
             }
@@ -823,9 +816,9 @@ namespace screenzap
         {
             pointerPosition = e.Location;
             pointerButtons = e.Button;
-            if (IsExpandingCanvas)
+            if (IsResizingCanvas)
             {
-                UpdateCanvasExpansion(e.Location);
+                UpdateCanvasResize(e.Location);
                 return;
             }
 
@@ -890,7 +883,7 @@ namespace screenzap
             if (isLayerInteractionActive && e.Button == MouseButtons.Left)
             {
                 UpdateLayerInteraction(cursorPixel);
-                Cursor = CursorForLayerHandle(activeLayerHandle);
+                Cursor = ResizeCursors[activeLayerHandle];
                 return;
             }
 
@@ -901,10 +894,10 @@ namespace screenzap
             // flickering the whole time it is over a hit area.
             if (e.Button == MouseButtons.None && HasSelectedLayer)
             {
-                var hoverHandle = HitTestSelectedLayerHandle(cursorPixel);
-                if (hoverHandle != ImageLayerHandle.None)
+                var hoverHandle = HitTestSelectedLayerHandle(ViewportToImageF(e.Location));
+                if (hoverHandle != ResizeMode.None)
                 {
-                    Cursor = CursorForLayerHandle(hoverHandle);
+                    Cursor = ResizeCursors[hoverHandle];
                     return;
                 }
 
@@ -934,7 +927,7 @@ namespace screenzap
                         BeginCtrlResizeGesture();
                     }
 
-                    SetSelectionEdge(ApplyCloneStampAxisLock(cursorPixel));
+                    UpdateSelectionDrag(ApplyCloneStampAxisLock(cursorPixel), e.Location);
                     if (rzMode == ResizeMode.Move)
                     {
                         if (IsCtrlModifierDown())
@@ -1013,9 +1006,9 @@ namespace screenzap
         {
             pointerPosition = e.Location;
             pointerButtons = MouseButtons.None;
-            if (e.Button == MouseButtons.Left && IsExpandingCanvas)
+            if (e.Button == MouseButtons.Left && IsResizingCanvas)
             {
-                EndCanvasExpansion(e.Location);
+                EndCanvasResize(e.Location);
                 return;
             }
 

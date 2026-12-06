@@ -10,14 +10,14 @@ namespace screenzap
     public partial class ImageDocumentEditor
     {
         private const int ExpandCanvasPaddingPixels = 8;
-        private const int CanvasGripSize = 5;
+        private const int CanvasGripSize = 7;
         private ResizeMode canvasResizeMode;
         private Point canvasResizeStart;
         private Rectangle canvasResizeBounds;
         private Image? canvasResizeSource;
 
         private bool CanDragCanvasEdge => HasEditableImage && CurrentTool == ActiveTool.None;
-        internal bool IsExpandingCanvas => canvasResizeMode != ResizeMode.None;
+        internal bool IsResizingCanvas => canvasResizeMode != ResizeMode.None;
 
         private ResizeMode GetCanvasResizeMode(Point point)
         {
@@ -33,7 +33,7 @@ namespace screenzap
             return GetRectangleResizeMode(point, bounds, CanvasGripSize + 1);
         }
 
-        private void BeginCanvasExpansion(ResizeMode mode, Point point)
+        private void BeginCanvasResize(ResizeMode mode, Point point)
         {
             canvasResizeMode = mode;
             canvasResizeStart = point;
@@ -42,26 +42,19 @@ namespace screenzap
             Cursor = ResizeCursors[mode];
         }
 
-        private void UpdateCanvasExpansion(Point point)
+        private void UpdateCanvasResize(Point point)
         {
-            var bounds = GetImageBounds();
-            var zoom = (double)viewport.ZoomLevel;
-            int dx = (int)Math.Round((point.X - canvasResizeStart.X) / zoom);
-            int dy = (int)Math.Round((point.Y - canvasResizeStart.Y) / zoom);
-            int left = canvasResizeMode is ResizeMode.ResizeL or ResizeMode.ResizeTL or ResizeMode.ResizeBL ? Math.Min(0, dx) : 0;
-            int top = canvasResizeMode is ResizeMode.ResizeT or ResizeMode.ResizeTL or ResizeMode.ResizeTR ? Math.Min(0, dy) : 0;
-            int right = canvasResizeMode is ResizeMode.ResizeR or ResizeMode.ResizeTR or ResizeMode.ResizeBR ? Math.Max(0, dx) : 0;
-            int bottom = canvasResizeMode is ResizeMode.ResizeB or ResizeMode.ResizeBL or ResizeMode.ResizeBR ? Math.Max(0, dy) : 0;
-            canvasResizeBounds = Rectangle.FromLTRB(left, top, bounds.Right + right, bounds.Bottom + bottom);
+            canvasResizeBounds = RoundResizeBounds(ResizeBounds(GetImageBounds(), canvasResizeMode,
+                GetImageDragDelta(canvasResizeStart, point), IsShiftModifierDown(), IsAltModifierDown()));
         }
 
-        private void EndCanvasExpansion(Point point)
+        private void EndCanvasResize(Point point)
         {
             bool canCommit = CanDragCanvasEdge && viewport.Image == canvasResizeSource;
             if (canCommit)
-                UpdateCanvasExpansion(point);
+                UpdateCanvasResize(point);
             var bounds = canvasResizeBounds;
-            CancelCanvasExpansion();
+            CancelCanvasResize();
             if (!canCommit)
                 return;
 
@@ -72,13 +65,13 @@ namespace screenzap
             }
             else
             {
-                ExpandCanvas(bounds, keepContentPosition: true);
+                ResizeCanvas(bounds, keepContentPosition: true);
             }
         }
 
-        private bool CancelCanvasExpansion()
+        private bool CancelCanvasResize()
         {
-            if (!IsExpandingCanvas)
+            if (!IsResizingCanvas)
                 return false;
 
             canvasResizeMode = ResizeMode.None;
@@ -90,7 +83,7 @@ namespace screenzap
 
         private void DrawCanvasResizeOverlay(Graphics graphics)
         {
-            if (IsExpandingCanvas && viewport.Image == canvasResizeSource)
+            if (IsResizingCanvas && viewport.Image == canvasResizeSource)
             {
                 using var pen = new Pen(Color.DeepSkyBlue) { DashStyle = DashStyle.Dash };
                 graphics.DrawRectangle(pen, ImageToViewport(canvasResizeBounds));
@@ -135,27 +128,30 @@ namespace screenzap
         {
             var bounds = GetImageBounds();
             bounds.Inflate(ExpandCanvasPaddingPixels, ExpandCanvasPaddingPixels);
-            return ExpandCanvas(bounds, keepContentPosition: false);
+            return ResizeCanvas(bounds, keepContentPosition: false);
         }
 
-        private bool ExpandCanvas(Rectangle bounds, bool keepContentPosition)
+        private bool ResizeCanvas(Rectangle bounds, bool keepContentPosition)
         {
-            if (!HasEditableImage || viewport.Image is not Bitmap source || bounds == GetImageBounds())
+            var oldBounds = GetImageBounds();
+            var retained = Rectangle.Intersect(oldBounds, bounds);
+            if (!HasEditableImage || viewport.Image is not Bitmap source || bounds == oldBounds ||
+                retained.Width <= 0 || retained.Height <= 0)
                 return false;
 
             var offset = new Point(-bounds.Left, -bounds.Top);
-            Bitmap? expanded = null;
+            Bitmap? resized = null;
             Bitmap afterImage;
             try
             {
-                expanded = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
-                FillExpandedCanvas(source, expanded, offset);
-                afterImage = (Bitmap)expanded.Clone();
+                resized = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+                DrawResizedCanvas(source, resized, retained, offset);
+                afterImage = (Bitmap)resized.Clone();
             }
             catch (Exception ex) when (ex is ArgumentException or ExternalException or OutOfMemoryException)
             {
-                expanded?.Dispose();
-                NotifySurface("Unable to create the requested canvas size.", "Expand Canvas");
+                resized?.Dispose();
+                NotifySurface("Unable to create the requested canvas size.", "Resize Canvas");
                 return false;
             }
             var selectionBefore = Selection;
@@ -165,7 +161,7 @@ namespace screenzap
 
             var view = viewport.Metrics;
             bool showAlpha = viewport.AlphaViewEnabled;
-            viewport.Image = expanded;
+            viewport.Image = resized;
             if (keepContentPosition)
             {
                 float zoom = (float)view.ZoomLevel;
@@ -178,8 +174,18 @@ namespace screenzap
                 RecenterViewportAfterImageChange(resizeWindow: true);
             }
 
-            if (!Selection.IsEmpty)
-                Selection = new Rectangle(Selection.Location.Add(offset), Selection.Size);
+            var selection = selectionBefore;
+            if (!selection.IsEmpty)
+            {
+                selection.Offset(offset);
+                if (!bounds.Contains(oldBounds))
+                {
+                    selection = ClampToImage(selection);
+                    if (selection.Width <= 0 || selection.Height <= 0)
+                        selection = Rectangle.Empty;
+                }
+            }
+            Selection = selection;
 
             foreach (var shape in annotationShapes)
             {
@@ -209,7 +215,7 @@ namespace screenzap
             return true;
         }
 
-        private static void FillExpandedCanvas(Bitmap source, Bitmap result, Point offset)
+        private static void DrawResizedCanvas(Bitmap source, Bitmap result, Rectangle retained, Point offset)
         {
             CopyImageResolution(source, result);
             using var graphics = Graphics.FromImage(result);
@@ -217,19 +223,20 @@ namespace screenzap
             graphics.PixelOffsetMode = PixelOffsetMode.Half;
             graphics.CompositingMode = CompositingMode.SourceCopy;
 
-            int right = offset.X + source.Width;
-            int bottom = offset.Y + source.Height;
-            int rightPadding = result.Width - right;
-            int bottomPadding = result.Height - bottom;
-            graphics.DrawImage(source, new Rectangle(offset, source.Size), new Rectangle(Point.Empty, source.Size), GraphicsUnit.Pixel);
-            DrawPadding(new Rectangle(0, offset.Y, offset.X, source.Height), new Rectangle(0, 0, 1, source.Height));
-            DrawPadding(new Rectangle(right, offset.Y, rightPadding, source.Height), new Rectangle(source.Width - 1, 0, 1, source.Height));
-            DrawPadding(new Rectangle(offset.X, 0, source.Width, offset.Y), new Rectangle(0, 0, source.Width, 1));
-            DrawPadding(new Rectangle(offset.X, bottom, source.Width, bottomPadding), new Rectangle(0, source.Height - 1, source.Width, 1));
-            DrawPadding(new Rectangle(0, 0, offset.X, offset.Y), new Rectangle(0, 0, 1, 1));
-            DrawPadding(new Rectangle(right, 0, rightPadding, offset.Y), new Rectangle(source.Width - 1, 0, 1, 1));
-            DrawPadding(new Rectangle(0, bottom, offset.X, bottomPadding), new Rectangle(0, source.Height - 1, 1, 1));
-            DrawPadding(new Rectangle(right, bottom, rightPadding, bottomPadding), new Rectangle(source.Width - 1, source.Height - 1, 1, 1));
+            var dest = new Rectangle(retained.Location.Add(offset), retained.Size);
+            int rightPadding = result.Width - dest.Right;
+            int bottomPadding = result.Height - dest.Bottom;
+            int lastX = retained.Right - 1;
+            int lastY = retained.Bottom - 1;
+            graphics.DrawImage(source, dest, retained, GraphicsUnit.Pixel);
+            DrawPadding(new Rectangle(0, dest.Y, dest.X, dest.Height), new Rectangle(retained.Left, retained.Top, 1, retained.Height));
+            DrawPadding(new Rectangle(dest.Right, dest.Y, rightPadding, dest.Height), new Rectangle(lastX, retained.Top, 1, retained.Height));
+            DrawPadding(new Rectangle(dest.X, 0, dest.Width, dest.Y), new Rectangle(retained.Left, retained.Top, retained.Width, 1));
+            DrawPadding(new Rectangle(dest.X, dest.Bottom, dest.Width, bottomPadding), new Rectangle(retained.Left, lastY, retained.Width, 1));
+            DrawPadding(new Rectangle(0, 0, dest.X, dest.Y), new Rectangle(retained.Left, retained.Top, 1, 1));
+            DrawPadding(new Rectangle(dest.Right, 0, rightPadding, dest.Y), new Rectangle(lastX, retained.Top, 1, 1));
+            DrawPadding(new Rectangle(0, dest.Bottom, dest.X, bottomPadding), new Rectangle(retained.Left, lastY, 1, 1));
+            DrawPadding(new Rectangle(dest.Right, dest.Bottom, rightPadding, bottomPadding), new Rectangle(lastX, lastY, 1, 1));
             void DrawPadding(Rectangle destination, Rectangle edge)
             {
                 if (destination.Width > 0 && destination.Height > 0)

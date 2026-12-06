@@ -148,7 +148,7 @@ namespace screenzap
                 return;
             }
 
-            CancelCanvasExpansion();
+            CancelCanvasResize();
             insideSetActiveTool = true;
             try
             {

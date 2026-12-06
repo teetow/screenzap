@@ -9,7 +9,7 @@ namespace Screenzap.ViewportTests
         private static screenzap.ImageDocumentEditor PrepareEditor(out RectangleF frame)
         {
             var editor = new screenzap.ImageDocumentEditor();
-            // This suite drives Ctrl (crop) and Shift (aspect invert) heavily, and both read
+            // This suite drives Ctrl (crop) and Shift (proportional resize), and both read
             // the real keyboard unless pinned. It keeps its own uncleared — therefore
             // transparent — canvas, so it takes the pinning without the rest of the fixture.
             EditorFixture.PinModifiers(editor);
@@ -81,12 +81,15 @@ namespace Screenzap.ViewportTests
             });
         }
 
-        [Fact]
-        public void ShiftCornerDrag_InvertsAspectLock()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ShiftCornerDrag_PreservesAspectWithEitherLockSetting(bool locked)
         {
             StaTest.Run(() =>
             {
                 using var editor = PrepareEditor(out var original);
+                editor.SetLayerAspectLockForTests(locked);
                 editor.TestSetShiftHeld(true);
                 var corner = new Point((int)original.Right, (int)original.Bottom);
 
@@ -96,7 +99,46 @@ namespace Screenzap.ViewportTests
 
                 var resized = editor.GetImageLayerFrameForTests(0);
                 Assert.Equal(30f, resized.Width);
-                Assert.Equal(16f, resized.Height);
+                Assert.Equal(21f, resized.Height);
+            });
+        }
+
+        [Fact]
+        public void AltCornerDrag_OnARotatedLayer_KeepsTheCenterFixed()
+        {
+            StaTest.Run(() =>
+            {
+                using var editor = PrepareEditor(out var original);
+                editor.SetLayerAspectLockForTests(false);
+                editor.SetSelectedLayerAngleForTests(90f);
+                editor.TestSetAltHeld(true);
+                var dragStart = Point.Round(VisualCorner(original, 90f, right: true, bottom: true));
+
+                Assert.True(editor.BeginLayerInteractionForTests(dragStart));
+                editor.UpdateLayerInteractionForTests(new Point(dragStart.X - 4, dragStart.Y + 6));
+                editor.EndLayerInteractionForTests();
+
+                var frame = editor.GetImageLayerFrameForTests(0);
+                Assert.Equal(new RectangleF(original.X - 6, original.Y - 4, 32, 22), frame);
+            });
+        }
+
+        [Fact]
+        public void CtrlAltDrag_CropsBothSidesWithoutRescaling()
+        {
+            StaTest.Run(() =>
+            {
+                using var editor = PrepareEditor(out var original);
+                editor.SetLayerCropModifierForTests(true);
+                editor.TestSetAltHeld(true);
+                var right = new Point((int)original.Right, (int)original.Top + 7);
+
+                Assert.True(editor.BeginLayerInteractionForTests(right));
+                editor.UpdateLayerInteractionForTests(new Point(right.X - 3, right.Y));
+                editor.EndLayerInteractionForTests();
+
+                Assert.Equal(new RectangleF(original.X + 3, original.Y, 14, 14), editor.GetImageLayerFrameForTests(0));
+                Assert.Equal(new RectangleF(3, 0, 14, 14), editor.GetImageLayerFillForTests(0));
             });
         }
 

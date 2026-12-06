@@ -9,6 +9,86 @@ namespace screenzap
 {
     public partial class ImageDocumentEditor
     {
+        private static RectangleF ResizeBounds(RectangleF start, ResizeMode grip, PointF delta,
+            bool proportional, bool symmetric, RectangleF? limit = null, bool allowFlip = false)
+        {
+            int horizontal = grip switch
+            {
+                ResizeMode.ResizeL or ResizeMode.ResizeTL or ResizeMode.ResizeBL => -1,
+                ResizeMode.ResizeR or ResizeMode.ResizeTR or ResizeMode.ResizeBR => 1,
+                _ => 0
+            };
+            int vertical = grip switch
+            {
+                ResizeMode.ResizeT or ResizeMode.ResizeTL or ResizeMode.ResizeTR => -1,
+                ResizeMode.ResizeB or ResizeMode.ResizeBL or ResizeMode.ResizeBR => 1,
+                _ => 0
+            };
+            int anchorX = symmetric ? 0 : horizontal;
+            int anchorY = symmetric ? 0 : vertical;
+            // An edge holds the opposite edge fixed and centers any proportional change
+            // on the other axis. Alt anchors both axes at the original center.
+            float fixedX = start.Left + (1 - anchorX) * start.Width / 2f;
+            float fixedY = start.Top + (1 - anchorY) * start.Height / 2f;
+            float multiplier = symmetric ? 2f : 1f;
+            float width = start.Width + horizontal * delta.X * multiplier;
+            float height = start.Height + vertical * delta.Y * multiplier;
+            if (allowFlip && !symmetric && !proportional)
+            {
+                if (width < 0f)
+                    anchorX = -anchorX;
+                if (height < 0f)
+                    anchorY = -anchorY;
+                width = Math.Abs(width);
+                height = Math.Abs(height);
+            }
+
+            float minWidth = Math.Min(1f, start.Width);
+            float minHeight = Math.Min(1f, start.Height);
+            float maxWidth = limit is { } outer ? AvailableExtent(fixedX, anchorX, outer.Left, outer.Right) : float.PositiveInfinity;
+            float maxHeight = limit is { } bounds ? AvailableExtent(fixedY, anchorY, bounds.Top, bounds.Bottom) : float.PositiveInfinity;
+            if (proportional)
+            {
+                float widthChange = (width - start.Width) / start.Width;
+                float heightChange = (height - start.Height) / start.Height;
+                float change = Math.Abs(widthChange) >= Math.Abs(heightChange) ? widthChange : heightChange;
+                float minScale = Math.Max(minWidth / start.Width, minHeight / start.Height);
+                float maxScale = Math.Min(maxWidth / start.Width, maxHeight / start.Height);
+                float scale = Math.Clamp(1f + change, minScale, Math.Max(minScale, maxScale));
+                width = start.Width * scale;
+                height = start.Height * scale;
+            }
+            else
+            {
+                width = Math.Clamp(width, minWidth, Math.Max(minWidth, maxWidth));
+                height = Math.Clamp(height, minHeight, Math.Max(minHeight, maxHeight));
+            }
+
+            return new RectangleF(fixedX - (1 - anchorX) * width / 2f,
+                fixedY - (1 - anchorY) * height / 2f, width, height);
+
+            static float AvailableExtent(float anchor, int direction, float min, float max) => direction switch
+            {
+                -1 => anchor - min,
+                1 => max - anchor,
+                _ => 2f * Math.Min(anchor - min, max - anchor)
+            };
+        }
+
+        private PointF GetImageDragDelta(Point start, Point end)
+        {
+            float zoom = (float)viewport.ZoomLevel;
+            return new PointF(MathF.Round((end.X - start.X) / zoom), MathF.Round((end.Y - start.Y) / zoom));
+        }
+
+        private static Rectangle RoundResizeBounds(RectangleF bounds)
+        {
+            // Round ties in the same direction so a one-pixel extent stays one pixel.
+            static int RoundEdge(float edge) => (int)MathF.Floor(edge + 0.5f);
+            return Rectangle.FromLTRB(RoundEdge(bounds.Left), RoundEdge(bounds.Top),
+                RoundEdge(bounds.Right), RoundEdge(bounds.Bottom));
+        }
+
         internal bool ExecuteResizeImageForDiagnostics(Size targetSize, InterpolationMode interpolationMode = InterpolationMode.HighQualityBicubic)
         {
             return ExecuteResizeImage(targetSize, interpolationMode);

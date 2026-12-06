@@ -29,7 +29,8 @@ namespace screenzap
         ResizeR,
         ResizeBL,
         ResizeB,
-        ResizeBR
+        ResizeBR,
+        Rotate
     }
 
     public partial class ImageDocumentEditor : IClipboardDocumentPresenter
@@ -130,6 +131,13 @@ namespace screenzap
             return viewport?.ClientToPixel(pt) ?? pt;
         }
 
+        private PointF ViewportToImageF(Point point)
+        {
+            var view = viewport.Metrics;
+            float zoom = (float)view.ZoomLevel;
+            return new PointF((point.X - view.PanOffset.X) / zoom, (point.Y - view.PanOffset.Y) / zoom);
+        }
+
         private Rectangle GetNormalizedRect(Point a, Point b)
         {
             return new Rectangle(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
@@ -204,7 +212,7 @@ namespace screenzap
         {
             if (imgData == null)
                 return;
-            CancelCanvasExpansion();
+            CancelCanvasResize();
             synchronizedHistoryItem = null;
             LogViewportDebug($"=== LoadImage START: imgData.Size={imgData.Size}, treatAsPlaceholder={treatAsPlaceholder} ===");
             LogViewportDebug($"LoadImage: current viewport.ClientSize={viewport.ClientSize}, panOffset={viewport.Metrics.PanOffset}");
@@ -1017,7 +1025,7 @@ namespace screenzap
 
         private bool HandleNavigationKey(Keys keyData)
         {
-            if (IsExpandingCanvas)
+            if (IsResizingCanvas)
                 return false;
 
             if (activeTextAnnotation?.IsEditing == true && (keyData & Keys.KeyCode)is Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Home or Keys.End)
@@ -1046,10 +1054,10 @@ namespace screenzap
 
         private void HandleKeyDown(object sender, KeyEventArgs e)
         {
-            if (IsExpandingCanvas)
+            if (IsResizingCanvas)
             {
                 if (e.KeyCode == Keys.Escape)
-                    CancelCanvasExpansion();
+                    CancelCanvasResize();
                 e.SuppressKeyPress = true;
                 e.Handled = true;
                 return;
