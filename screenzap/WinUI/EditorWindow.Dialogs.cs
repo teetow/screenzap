@@ -23,6 +23,7 @@ internal sealed partial class EditorWindow
             if (command is EditorCommandId.Save or EditorCommandId.SaveAs or EditorCommandId.Copy or EditorCommandId.CommitEdits or EditorCommandId.CopySvgPoster or EditorCommandId.CopySvgPhoto or EditorCommandId.CopySvgBlackAndWhite) editor.SurfaceEndColorAdjustment(true);
             switch (command)
             {
+                case EditorCommandId.ImportImages: await ImportImagesDialog(); break;
                 case EditorCommandId.Reload:
                     if (!editor.DocumentIsDirty || await Dialog("Reload image?", "Discard the current edits and reload from the clipboard?", "Reload").ShowAsync() == ContentDialogResult.Primary)
                         editor.SurfaceReloadConfirmed();
@@ -41,6 +42,22 @@ internal sealed partial class EditorWindow
             await new ContentDialog { XamlRoot = root.XamlRoot, RequestedTheme = ElementTheme.Dark, Title = "Couldn't complete the operation", Content = ex.Message, CloseButtonText = "Close" }.ShowAsync();
         }
         finally { if (command != EditorCommandId.CommitEdits) inspectorKey = ""; RefreshState(); canvas.Invalidate(); }
+    }
+    private async Task ImportImagesDialog()
+    {
+        if (imageImportInProgress) return;
+        imageImportInProgress = true;
+        try
+        {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker { ViewMode = Windows.Storage.Pickers.PickerViewMode.Thumbnail };
+            foreach (var extension in ImageFileDecoder.FileExtensions)
+                picker.FileTypeFilter.Add(extension);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            var files = await picker.PickMultipleFilesAsync();
+            if (files.Count > 0 && await host.ImportImageFilesAsync(files))
+                canvas.Focus(FocusState.Programmatic);
+        }
+        finally { imageImportInProgress = false; }
     }
     private ContentDialog Dialog(string title, object content, string action = "Apply") => new() { XamlRoot = root.XamlRoot, RequestedTheme = ElementTheme.Dark, Title = title, Content = content, PrimaryButtonText = action, CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary };
     private async Task ResizeDialog()

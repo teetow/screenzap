@@ -70,6 +70,8 @@ namespace screenzap
 
         private void NotifyDocumentContentChanged()
         {
+            if (CurrentTool == ActiveTool.RemoveBackground)
+                SetActiveTool(ActiveTool.None);
             synchronizedHistoryItem = null;
             try
             {
@@ -192,6 +194,7 @@ namespace screenzap
         {
             if (IsDisposed)
                 return;
+            EndRemoveBackground();
             undoStack.Dispose();
             ClearImageLayers();
             ReleaseCensorPreviewBuffer();
@@ -259,7 +262,7 @@ namespace screenzap
             // A new document starts in Move mode whatever was engaged — through the one tool
             // transition, so no tool (free rotate used to) survives into the next image.
             SetActiveTool(ActiveTool.None);
-            var replacementImage = new Bitmap(imgData);
+            var replacementImage = BitmapPixels.Copy(imgData);
             var oldImageSize = viewport.GetImagePixelSize();
             LogViewportDebug($"LoadImage: new image size={replacementImage.Size}, viewport.ClientSize={viewport.ClientSize}");
             LogViewportDebug($"LoadImage: old image size={oldImageSize}");
@@ -892,7 +895,7 @@ namespace screenzap
             }
 
             using var perf = PerfTrace.Scope("ImageDocumentEditor.BuildCompositeImage", () => $"size={viewport.Image.Width}x{viewport.Image.Height} shapes={annotationShapes.Count} text={textAnnotations.Count} layers={imageLayers.Count}", slowMs: 50);
-            var composite = new Bitmap(viewport.Image);
+            var composite = BitmapPixels.Copy(viewport.Image);
             if (annotationShapes.Count == 0 && textAnnotations.Count == 0 && imageLayers.Count == 0)
             {
                 return composite;
@@ -2098,6 +2101,8 @@ namespace screenzap
                     return ActivateCensorTool();
                 case EditorCommandId.ReplaceBackground:
                     return ExecuteReplaceWithBackground();
+                case EditorCommandId.RemoveBackground:
+                    return BeginRemoveBackground();
                 case EditorCommandId.ColorCorrect:
                     return BeginColorAdjustment();
                 case EditorCommandId.OptimizeText:

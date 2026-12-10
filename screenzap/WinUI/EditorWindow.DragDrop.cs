@@ -6,22 +6,36 @@ using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Streams;
 using Button = Microsoft.UI.Xaml.Controls.Button;
 using ClipboardHistoryItem = screenzap.Components.ClipboardHistoryItem;
+using DragEventArgs = Microsoft.UI.Xaml.DragEventArgs;
 using Orientation = Microsoft.UI.Xaml.Controls.Orientation;
 
 namespace screenzap.WinUI;
 
 internal sealed partial class EditorWindow
 {
+    private bool imageImportInProgress;
+
     private void InitializeNativeDrop()
     {
+        root.AllowDrop = true;
+        root.DragOver += (_, e) =>
+        {
+            if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+            e.AcceptedOperation = imageImportInProgress ? DataPackageOperation.None : DataPackageOperation.Copy;
+            e.Handled = true;
+        };
+        root.Drop += DropImageFiles;
+
         canvas.AllowDrop = true;
         canvas.DragOver += (_, e) =>
         {
+            if (e.DataView.Contains(StandardDataFormats.StorageItems)) return;
             if (e.DataView.Contains(StandardDataFormats.Bitmap) || e.DataView.Contains(StandardDataFormats.Text)) e.AcceptedOperation = DataPackageOperation.Copy;
             e.Handled = true;
         };
         canvas.Drop += async (_, e) =>
         {
+            if (e.DataView.Contains(StandardDataFormats.StorageItems)) return;
             var deferral = e.GetDeferral();
             try
             {
@@ -45,6 +59,38 @@ internal sealed partial class EditorWindow
             finally { e.Handled = true; deferral.Complete(); }
         };
     }
+
+    private async void DropImageFiles(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        e.Handled = true;
+        e.AcceptedOperation = DataPackageOperation.None;
+        if (imageImportInProgress) return;
+
+        var deferral = e.GetDeferral();
+        imageImportInProgress = true;
+        try
+        {
+            var files = await e.DataView.GetStorageItemsAsync();
+            if (await host.ImportImageFilesAsync(files))
+            {
+                e.AcceptedOperation = DataPackageOperation.Copy;
+                canvas.Focus(FocusState.Programmatic);
+            }
+        }
+        catch (Exception ex)
+        {
+            lib.Logger.Log($"File drop failed: {ex}");
+            editor.SurfaceNotification?.Invoke("Import failed", "Couldn't read the dropped files.");
+        }
+        finally
+        {
+            imageImportInProgress = false;
+            deferral.Complete();
+            RefreshState();
+        }
+    }
+
     private void AttachHistoryDrag(Button button, ClipboardHistoryItem item)
     {
         AttachButtonDrag(button);

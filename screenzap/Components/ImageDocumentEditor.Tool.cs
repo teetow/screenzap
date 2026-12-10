@@ -15,7 +15,8 @@ namespace screenzap
         Text,
         Censor,
         Straighten,
-        FreeRotate
+        FreeRotate,
+        RemoveBackground
     }
 
     public partial class ImageDocumentEditor
@@ -173,6 +174,9 @@ namespace screenzap
                         break;
                     case ActiveTool.FreeRotate:
                         DeactivateFreeRotateTool(false);
+                        break;
+                    case ActiveTool.RemoveBackground:
+                        EndRemoveBackground();
                         break;
                 }
 

@@ -58,8 +58,8 @@ namespace screenzap.lib
                     if (dataObject.GetData(formatName) is MemoryStream stream)
                     {
                         stream.Position = 0;
-                        using var decoded = Image.FromStream(stream);
-                        return new Bitmap(decoded);
+                        using var decoded = new Bitmap(stream);
+                        return BitmapPixels.Copy(decoded);
                     }
                 }
                 catch (Exception ex)

@@ -31,6 +31,8 @@ public partial class ImageDocumentEditor
     {
         if (!HasEditableImage)
             return false;
+        if (CurrentTool == ActiveTool.RemoveBackground)
+            SetActiveTool(ActiveTool.None);
         FinalizeActiveTextAnnotation();
         colorAdjustment ??= ColorAdjustment.Neutral;
         viewport.Invalidate();

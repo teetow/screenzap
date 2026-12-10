@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using screenzap.Components.Shared;
+using screenzap.lib;
 using System.Drawing.Imaging;
 using Windows.Storage.Streams;
 using Button = Microsoft.UI.Xaml.Controls.Button;
@@ -37,7 +38,7 @@ internal sealed partial class EditorWindow
             }
             menu.Items.Add(group);
         }
-        Group("File", EditorCommandId.Save, EditorCommandId.SaveAs, EditorCommandId.Copy, EditorCommandId.CommitEdits, EditorCommandId.Reload);
+        Group("File", EditorCommandId.ImportImages, EditorCommandId.Save, EditorCommandId.SaveAs, EditorCommandId.Copy, EditorCommandId.CommitEdits, EditorCommandId.Reload);
         menu.Items[0].Items.Add(new MenuFlyoutSeparator());
         var svg = new MenuFlyoutSubItem { Text = "Copy as SVG" };
         foreach (var command in new[] { EditorCommandId.CopySvgPoster, EditorCommandId.CopySvgPhoto, EditorCommandId.CopySvgBlackAndWhite })
@@ -54,7 +55,7 @@ internal sealed partial class EditorWindow
         close.Click += (_, _) => { AppWindow.Hide(); stateTimer.Stop(); }; menu.Items[0].Items.Add(close);
         Group("Edit", EditorCommandId.Undo, EditorCommandId.Redo, EditorCommandId.Duplicate, EditorCommandId.Revert, EditorCommandId.Delete, EditorCommandId.ApplyFloatingPaste);
         Group("View", EditorCommandId.FitImageToView, EditorCommandId.ToggleTransparencyGrid);
-        Group("Image", EditorCommandId.CropTool, EditorCommandId.ResizeImage, EditorCommandId.ExpandCanvas, EditorCommandId.RotateRight, EditorCommandId.FlipHorizontal, EditorCommandId.FlipVertical, EditorCommandId.ReplaceBackground, EditorCommandId.ColorCorrect, EditorCommandId.OptimizeText, EditorCommandId.DeJpeg, EditorCommandId.UpscalePhoto);
+        Group("Image", EditorCommandId.CropTool, EditorCommandId.ResizeImage, EditorCommandId.ExpandCanvas, EditorCommandId.RotateRight, EditorCommandId.FlipHorizontal, EditorCommandId.FlipVertical, EditorCommandId.ReplaceBackground, EditorCommandId.RemoveBackground, EditorCommandId.ColorCorrect, EditorCommandId.OptimizeText, EditorCommandId.DeJpeg, EditorCommandId.UpscalePhoto);
         var settings = new MenuBarItem { Title = "Settings" };
         void Toggle(string title, Func<bool>? get, Action<bool>? set)
         {
@@ -75,9 +76,10 @@ internal sealed partial class EditorWindow
     {
         inspector.Children.Clear();
         toolApplyButton = null;
+        backgroundToolStatus = null;
         inspectorNumbers.Clear();
         colorScopeText = null;
-        string title = kind switch { "None" => "Selection", "Straighten" => "Perspective", "FreeRotate" => "Free rotate", "Color" => "Color correction", _ => kind };
+        string title = kind switch { "None" => "Selection", "Straighten" => "Perspective", "FreeRotate" => "Free rotate", "Color" => "Color correction", "RemoveBackground" => "Remove Background", _ => kind };
         inspector.Children.Add(new TextBlock { Text = title, FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         void Field(string label, UIElement control)
         {
@@ -144,6 +146,10 @@ internal sealed partial class EditorWindow
             case "Censor":
                 BuildCensorInspector(Field, Number);
                 ToolApplyButtons(); break;
+            case "RemoveBackground":
+                BuildBackgroundRemovalInspector();
+                ToolApplyButtons();
+                return;
             case "Layer":
                 BuildLayerInspector(Field, Number); break;
             case "Color":
@@ -153,6 +159,60 @@ internal sealed partial class EditorWindow
         }
         BuildLayerList();
     }
+
+    private void BuildBackgroundRemovalInspector()
+    {
+        backgroundToolStatus = new TextBlock { Text = editor.SurfaceBackgroundStatus, TextWrapping = TextWrapping.Wrap, Opacity = .8 };
+        inspector.Children.Add(backgroundToolStatus);
+
+        var modes = new StackPanel { Spacing = 2 };
+        void Mode(string label, BackgroundMark mark, System.Drawing.Color color)
+        {
+            var button = new Microsoft.UI.Xaml.Controls.RadioButton
+            {
+                Content = label,
+                GroupName = "BackgroundMark",
+                Foreground = Brush(color.R, color.G, color.B),
+                IsChecked = editor.SurfaceBackgroundMode == mark
+            };
+            button.Checked += (_, _) => editor.SurfaceSetBackgroundMode(mark);
+            modes.Children.Add(button);
+        }
+        Mode("Keep", BackgroundMark.Keep, ImageDocumentEditor.BackgroundKeepColor);
+        Mode("Make transparent", BackgroundMark.Remove, ImageDocumentEditor.BackgroundRemoveColor);
+        inspector.Children.Add(modes);
+
+        var tolerance = NumericInput(editor.SurfaceBackgroundTolerance, 0, 96, header: "Color tolerance");
+        tolerance.ValueChanged += (_, e) =>
+        {
+            if (double.IsFinite(e.NewValue)) editor.SurfaceSetBackgroundTolerance((int)e.NewValue);
+        };
+        inspector.Children.Add(tolerance);
+
+        var gap = new ComboBox { Header = "Gap protection" };
+        foreach (string option in new[] { "Off", "Small gaps (1–2 px)", "Larger gaps (up to 4 px)" }) gap.Items.Add(option);
+        gap.SelectedIndex = editor.SurfaceBackgroundGapRadius;
+        gap.SelectionChanged += (_, _) =>
+        {
+            if (gap.SelectedIndex >= 0) editor.SurfaceSetBackgroundGapRadius(gap.SelectedIndex);
+        };
+        inspector.Children.Add(gap);
+
+        var suggest = new CheckBox { Content = "Suggest from edges", IsChecked = editor.SurfaceBackgroundSuggestions };
+        suggest.Checked += (_, _) => editor.SurfaceSetBackgroundSuggestions(true);
+        suggest.Unchecked += (_, _) => editor.SurfaceSetBackgroundSuggestions(false);
+        inspector.Children.Add(suggest);
+
+        var antialias = new CheckBox { Content = "Preserve antialiasing", IsChecked = editor.SurfaceBackgroundPreserveAntialiasing };
+        antialias.Checked += (_, _) => editor.SurfaceSetBackgroundPreserveAntialiasing(true);
+        antialias.Unchecked += (_, _) => editor.SurfaceSetBackgroundPreserveAntialiasing(false);
+        inspector.Children.Add(antialias);
+
+        var reset = new Button { Content = "Clear marks" };
+        reset.Click += (_, _) => editor.SurfaceResetBackgroundMarks();
+        inspector.Children.Add(reset);
+    }
+
     private void ToolApplyButtons()
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };

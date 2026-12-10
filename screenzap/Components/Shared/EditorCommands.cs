@@ -5,6 +5,7 @@ namespace screenzap.Components.Shared
 {
     internal enum EditorCommandId
     {
+        ImportImages,
         Save,
         SaveAs,
         Copy,
@@ -35,6 +36,7 @@ namespace screenzap.Components.Shared
         ResizeImage,
         CensorTool,
         ReplaceBackground,
+        RemoveBackground,
         ColorCorrect,
         OptimizeText,
         DeJpeg,

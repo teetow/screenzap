@@ -1,14 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using screenzap;
 using screenzap.Components;
 using screenzap.Components.Shared;
+using screenzap.lib;
+using Windows.Storage;
 
 using Xunit;
 
@@ -16,6 +20,80 @@ namespace Screenzap.ViewportTests
 {
     public class ClipboardHistoryRegressionTests
     {
+        [Fact]
+        public async Task ImportImageFiles_PrependsInOrderAndPreservesStraightAlphaOnClipboard()
+        {
+            var folder = Directory.CreateTempSubdirectory("screenzap-import-");
+            string firstPath = Path.Combine(folder.FullName, "first.png");
+            string secondPath = Path.Combine(folder.FullName, "second.png");
+            string invalidPath = Path.Combine(folder.FullName, "invalid.png");
+            try
+            {
+                var transparent = Color.FromArgb(0, 200, 10, 20);
+                var translucent = Color.FromArgb(17, 91, 123, 177);
+                using (var image = new Bitmap(2, 1, PixelFormat.Format32bppArgb))
+                {
+                    image.SetPixel(0, 0, transparent);
+                    image.SetPixel(1, 0, translucent);
+                    image.Save(firstPath, ImageFormat.Png);
+                }
+                using (var image = CreateSolidBitmap(Color.Blue))
+                    image.Save(secondPath, ImageFormat.Png);
+                await File.WriteAllTextAsync(invalidPath, "invalid image");
+
+                var first = await StorageFile.GetFileFromPathAsync(firstPath);
+                var second = await StorageFile.GetFileFromPathAsync(secondPath);
+                var invalid = await StorageFile.GetFileFromPathAsync(invalidPath);
+                Assert.Contains(".png", ImageFileDecoder.FileExtensions);
+
+                using var editor = new ImageDocumentEditor();
+                using var host = new ClipboardDocumentHost(true, editor);
+                using var existingImage = CreateSolidBitmap(Color.Red);
+                var existing = host.HistoryStore.AddObservedImage(existingImage);
+                Assert.True(host.ActivateHistoryItem(existing));
+                editor.SurfaceKey(Keys.Delete);
+                Assert.True(existing.IsDirty);
+
+                (int Transparent, int Translucent)? clipboardPixels = null;
+                host.ClipboardImageWriterForDiagnostics = image =>
+                {
+                    var data = ClipboardImageWriter.BuildDataObject(image);
+                    using var decoded = ClipboardImageDecoder.TryRead(data)!;
+                    clipboardPixels = (decoded.GetPixel(0, 0).ToArgb(), decoded.GetPixel(1, 0).ToArgb());
+                    return true;
+                };
+
+                Assert.True(await host.ImportImageFilesAsync(new[] { first, invalid, second }));
+                var items = host.HistoryStore.Items;
+                Assert.Equal(3, items.Count);
+                Assert.Same(items[0], host.HistoryStore.ActiveItem);
+                Assert.Equal(transparent.ToArgb(), items[0].CurrentImage!.GetPixel(0, 0).ToArgb());
+                Assert.Equal(translucent.ToArgb(), items[0].CurrentImage!.GetPixel(1, 0).ToArgb());
+                Assert.Equal((transparent.ToArgb(), translucent.ToArgb()), clipboardPixels);
+                Assert.Equal(Color.Blue.ToArgb(), items[1].CurrentImage!.GetPixel(0, 0).ToArgb());
+                Assert.True(items[0].CreatedUtc > items[1].CreatedUtc);
+                Assert.Same(existing, items[2]);
+                Assert.True(existing.IsDirty);
+                Assert.Equal("Imported 2 images. Skipped 1.", host.CurrentStatusText);
+
+                var importOrder = items.ToArray();
+                var clipboardHistoryItem = ClipboardHistoryItem.FromImage(importOrder[0].CurrentImage!);
+                clipboardHistoryItem.AssignSystemHistoryId("imported-clipboard-image");
+                using var service = new SystemClipboardHistoryService(host.HistoryStore, action => action(), null,
+                    host.TryBindPendingCommittedSystemItem, host.IsInternalClipboardWriteWindow);
+                ApplySystemSnapshot(service, new() { ("imported-clipboard-image", DateTimeOffset.UtcNow, clipboardHistoryItem) });
+                Assert.Equal(importOrder, host.HistoryStore.Items);
+                Assert.Equal("imported-clipboard-image", importOrder[0].SystemHistoryId);
+            }
+            finally
+            {
+                File.Delete(firstPath);
+                File.Delete(secondPath);
+                File.Delete(invalidPath);
+                folder.Delete();
+            }
+        }
+
         [Fact]
         public void Activate_RaisesActiveItemChanged_WithoutChangedEvent()
         {

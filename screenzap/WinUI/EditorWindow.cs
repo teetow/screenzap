@@ -38,6 +38,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
     private readonly StackPanel filmstrip = new() { Orientation = Orientation.Horizontal, Spacing = 8, Padding = new Thickness(12, 6, 12, 10) };
     private readonly TextBlock documentTitle = new() { Text = "Clipboard image", VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
     private readonly TextBlock status = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Opacity = .7 };
+    private TextBlock? backgroundToolStatus;
     private readonly TextBlock zoomLabel = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
     private readonly Dictionary<EditorCommandId, Button> commandButtons = new();
     private readonly List<TextBlock> operationLabels = new();
@@ -103,6 +104,9 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         editor.SurfaceInvalidated += InvalidateCanvas;
         editor.SurfaceNotification = (title, message) => { notification = $"{title}: {message}"; notificationUntil = DateTime.UtcNow.AddSeconds(15); RefreshState(); };
         InitializeNativeDrop();
+        var importShortcut = new KeyboardAccelerator { Key = VirtualKey.O, Modifiers = VirtualKeyModifiers.Control };
+        importShortcut.Invoked += (_, e) => { e.Handled = true; Execute(EditorCommandId.ImportImages); };
+        root.KeyboardAccelerators.Add(importShortcut);
         host.StateChanged += QueueStateRefresh;
         host.HistoryStore.Changed += HistoryChanged;
         host.HistoryStore.ActiveItemChanged += ActiveHistoryChanged;
@@ -156,7 +160,26 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         RefreshState();
         canvas.Focus(FocusState.Programmatic);
     }
-    internal void Shutdown() { shuttingDown = true; stateTimer.Stop(); editor.SurfaceInvalidated -= InvalidateCanvas; host.StateChanged -= QueueStateRefresh; host.HistoryStore.Changed -= HistoryChanged; host.HistoryStore.ActiveItemChanged -= ActiveHistoryChanged; host.HistoryStore.ItemUpdated -= HistoryItemUpdated; host.HistoryStore.ItemPreviewRefreshed -= HistoryItemUpdated; historyResizeHandle?.Dispose(); canvas.DisposeCursors(); canvas.RemoveFromVisualTree(); texture?.Dispose(); frame?.Dispose(); Close(); }
+    internal void Shutdown()
+    {
+        shuttingDown = true;
+        stateTimer.Stop();
+        editor.SurfaceInvalidated -= InvalidateCanvas;
+        host.StateChanged -= QueueStateRefresh;
+        host.HistoryStore.Changed -= HistoryChanged;
+        host.HistoryStore.ActiveItemChanged -= ActiveHistoryChanged;
+        host.HistoryStore.ItemUpdated -= HistoryItemUpdated;
+        host.HistoryStore.ItemPreviewRefreshed -= HistoryItemUpdated;
+        historyResizeHandle?.Dispose();
+        canvas.DisposeCursors();
+        canvas.Renderer.Draw -= DrawCanvas;
+        canvas.RemoveFromVisualTree();
+        texture?.Dispose();
+        texture = null;
+        frame?.Dispose();
+        frame = null;
+        Close();
+    }
     private void HistoryChanged(object? sender, EventArgs args) { historyDirty = true; QueueStateRefresh(); }
     private void ActiveHistoryChanged(object? sender, EventArgs args) { QueueStateRefresh(); InvalidateCanvas(); }
     private void HistoryItemUpdated(object? sender, ClipboardHistoryItem item)
@@ -264,7 +287,8 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
             (ActiveTool.None,EditorCommandId.SelectMoveTool,"\uE8B0"), (ActiveTool.Arrow,EditorCommandId.ArrowTool,"\uE74A"),
             (ActiveTool.Rectangle,EditorCommandId.RectangleTool,"\uE739"), (ActiveTool.Highlighter,EditorCommandId.HighlighterTool,"\uE7E6"),
             (ActiveTool.Text,EditorCommandId.TextTool,"\uE8D2"), (ActiveTool.Censor,EditorCommandId.CensorTool,"censor"),
-            (ActiveTool.FreeRotate,EditorCommandId.FreeRotateTool,"\uE7AD"), (ActiveTool.Straighten,EditorCommandId.StraightenTool,"perspective") })
+            (ActiveTool.FreeRotate,EditorCommandId.FreeRotateTool,"\uE7AD"), (ActiveTool.Straighten,EditorCommandId.StraightenTool,"perspective"),
+            (ActiveTool.RemoveBackground,EditorCommandId.RemoveBackground,"\uE75C") })
         {
             var button = CommandButton(entry.Item2, entry.Item3);
             button.Width = 38; button.Height = 38;
@@ -344,7 +368,8 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
             documentTitle.Foreground = dirty ? Accent : NormalForeground;
         }
         foreach (var pair in commandButtons) pair.Value.IsEnabled = host.CanExecuteHostCommand(pair.Key);
-        foreach (var pair in menuCommands) pair.Item.IsEnabled = host.CanExecuteHostCommand(pair.Command);
+        foreach (var pair in menuCommands)
+            pair.Item.IsEnabled = pair.Command == EditorCommandId.ImportImages ? !imageImportInProgress : host.CanExecuteHostCommand(pair.Command);
         if (displayedTool != editor.CurrentTool)
         {
             displayedTool = editor.CurrentTool;
@@ -360,7 +385,10 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         canvas.SetCursor(Enum.Parse<Microsoft.UI.Input.InputSystemCursorShape>(editor.SurfaceCursor));
         var size = editor.SurfaceImageSize;
         if (toolApplyButton != null) toolApplyButton.IsEnabled = editor.SurfaceCanApply;
-        status.Text = notification != null && DateTime.UtcNow < notificationUntil ? notification : size.IsEmpty ? "Copy an image to begin" : $"{size.Width} × {size.Height} px   ·   {host.CurrentStatusText}";
+        if (backgroundToolStatus != null) backgroundToolStatus.Text = editor.SurfaceBackgroundStatus;
+        status.Text = notification != null && DateTime.UtcNow < notificationUntil ? notification
+            : item == null ? host.CurrentStatusText ?? "Drop, import, or copy an image to begin"
+            : $"{size.Width} × {size.Height} px   ·   {host.CurrentStatusText}";
         zoomLabel.Text = $"{editor.SurfaceZoom * 100:0.#}%";
         var key = editor.SurfaceInspectorKind;
         if (key != inspectorKey) { inspectorKey = key; BuildInspector(key); }
@@ -404,6 +432,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
     }
     private void DrawCanvas(CanvasControl sender, CanvasDrawEventArgs args)
     {
+        if (shuttingDown) return;
         int width = Math.Max(1, (int)Math.Round(canvas.ActualWidth * scale)), height = Math.Max(1, (int)Math.Round(canvas.ActualHeight * scale));
         if (frame == null || frame.Width != width || frame.Height != height)
         {

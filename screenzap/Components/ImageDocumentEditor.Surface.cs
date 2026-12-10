@@ -37,6 +37,11 @@ public partial class ImageDocumentEditor
             pointerButtons = button;
         if (phase == 2)
             pointerButtons = MouseButtons.None;
+        if (CurrentTool == ActiveTool.RemoveBackground)
+        {
+            BackgroundPointer(phase, point, button);
+            return;
+        }
         var args = new MouseEventArgs(button, clicks, point.X, point.Y, 0);
         switch (phase)
         {
@@ -59,6 +64,11 @@ public partial class ImageDocumentEditor
 
     internal void SurfacePointerExit()
     {
+        if (backgroundRemoval is { } session)
+        {
+            session.PointerInside = false;
+            SetBackgroundHover(session, 0);
+        }
         SetHoveredAnnotation(null);
         SetHoveredAnnotationHandle(AnnotationHandle.None);
         SetHoveredTextAnnotation(null);
@@ -80,11 +90,23 @@ public partial class ImageDocumentEditor
 
         viewport.ZoomAround(delta > 0 ? FindZoomIn(SurfaceZoom) : FindZoomOut(SurfaceZoom), point);
         _zoomlevel = viewport.ZoomLevel;
+        if (backgroundRemoval is { PointerInside: true } session) UpdateBackgroundHover(session, point);
     }
 
     internal bool SurfaceKey(Keys keys, bool up = false)
     {
         inputModifiers = keys & Keys.Modifiers;
+        if (CurrentTool == ActiveTool.RemoveBackground)
+        {
+            if (up) return false;
+            if (keys is Keys.Enter or Keys.Escape)
+            {
+                SurfaceApplyTool(keys == Keys.Enter);
+                return true;
+            }
+            if (keys != (Keys.Control | Keys.Z) && keys != (Keys.Control | Keys.Shift | Keys.Z))
+                return false;
+        }
         if (up)
         {
             HandleKeyUp(this, new KeyEventArgs(keys));
@@ -142,6 +164,10 @@ public partial class ImageDocumentEditor
             case ActiveTool.Censor:
                 DeactivateCensorTool(apply);
                 break;
+            case ActiveTool.RemoveBackground:
+                if (apply) ApplyBackgroundRemoval();
+                else SetActiveTool(ActiveTool.None);
+                break;
         }
 
         viewport.Invalidate();
@@ -158,9 +184,10 @@ public partial class ImageDocumentEditor
     {
         ActiveTool.Straighten => lib.ImageStraightener.IsValidPerspectiveQuad(straightenCorners),
         ActiveTool.Censor => censorRegions.Any(r => r.Selected),
+        ActiveTool.RemoveBackground => GetBackgroundRemoval()?.CanApply == true,
         _ => true
     };
-    internal string SurfaceInspectorKind => colorAdjustment.HasValue ? "Color" : CurrentTool is ActiveTool.Straighten or ActiveTool.Censor or ActiveTool.FreeRotate ? CurrentTool.ToString() : selectedTexts.Count > 0 || CurrentTool == ActiveTool.Text ? "Text" : selectedAnnotation?.Type.ToString() ?? (HasSelectedLayer ? "Layer" : CurrentTool.ToString());
+    internal string SurfaceInspectorKind => colorAdjustment.HasValue ? "Color" : CurrentTool is ActiveTool.Straighten or ActiveTool.Censor or ActiveTool.FreeRotate or ActiveTool.RemoveBackground ? CurrentTool.ToString() : selectedTexts.Count > 0 || CurrentTool == ActiveTool.Text ? "Text" : selectedAnnotation?.Type.ToString() ?? (HasSelectedLayer ? "Layer" : CurrentTool.ToString());
     internal Color SurfaceColor => SurfaceInspectorKind == "Text" ? selectedTextAnnotation?.TextColor ?? textToolColor : GetRepresentativeSelectionColor() ?? ActiveToolDefaultColor;
     internal float SurfaceWidth => selectedAnnotation?.LineThickness ?? (CurrentTool == ActiveTool.Highlighter ? annotationHighlighterThickness : annotationLineThickness);
     internal decimal SurfaceArrowSize => selectedAnnotation?.ArrowSize ?? annotationArrowSize;

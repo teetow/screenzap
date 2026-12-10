@@ -15,6 +15,24 @@ internal sealed partial class EditorWindow
             var edited = host.HistoryStore.ActiveItem!;
             var untouched = host.HistoryStore.Items.Single(item => item.Id != edited.Id);
 
+            Invoke(commandButtons[EditorCommandId.RemoveBackground]);
+            await WaitForUi(() => toolApplyButton?.IsEnabled == true, "Background regions were unavailable.");
+            Invoke(toolApplyButton!);
+            await WaitForUi(() => toolApplyButton == null && commandButtons[EditorCommandId.Undo].IsEnabled, "Background removal did not apply.");
+            using (var removed = (System.Drawing.Bitmap)host.ActivePresenter!.GetCurrentContent()!)
+            {
+                if (removed.GetPixel(0, 0).A != 0 || removed.GetPixel(100, 200).A != 255)
+                    throw new InvalidOperationException("Background removal did not preserve the foreground.");
+            }
+            Invoke(commandButtons[EditorCommandId.Undo]);
+            await WaitForUi(() => !commandButtons[EditorCommandId.Undo].IsEnabled, "Background removal did not undo.");
+            using (var restored = (System.Drawing.Bitmap)host.ActivePresenter!.GetCurrentContent()!)
+            {
+                if (restored.GetPixel(0, 0).A != 255)
+                    throw new InvalidOperationException("Undo did not restore the background.");
+            }
+            Console.WriteLine("PASS: WinUI background removal and undo.");
+
             Invoke(commandButtons[EditorCommandId.ExpandCanvas]);
             await WaitForSize(976, 616);
 
@@ -43,14 +61,19 @@ internal sealed partial class EditorWindow
         }
     }
 
-    private async Task WaitForSize(int width, int height)
+    private Task WaitForSize(int width, int height)
     {
         string expected = $"{width} × {height} px";
+        return WaitForUi(() => status.Text.StartsWith(expected, StringComparison.Ordinal), $"Expected {expected}.");
+    }
+
+    private static async Task WaitForUi(Func<bool> ready, string error)
+    {
         var timeout = System.Diagnostics.Stopwatch.StartNew();
-        while (!status.Text.StartsWith(expected, StringComparison.Ordinal))
+        while (!ready())
         {
             if (timeout.Elapsed >= TimeSpan.FromSeconds(5))
-                throw new InvalidOperationException($"Expected {expected}, got {status.Text}");
+                throw new InvalidOperationException(error);
             await Task.Delay(50);
         }
     }

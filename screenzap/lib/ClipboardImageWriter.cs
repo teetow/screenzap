@@ -29,7 +29,8 @@ namespace screenzap.lib
             var data = new DataObject();
             data.SetData(DataFormats.Bitmap, true, image);
 
-            using var pngStream = new MemoryStream();
+            // The data object serves these bytes after this method returns.
+            var pngStream = new MemoryStream();
             image.Save(pngStream, ImageFormat.Png);
             pngStream.Position = 0;
             data.SetData("PNG", false, pngStream);

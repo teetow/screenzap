@@ -76,7 +76,7 @@ namespace screenzap.Components
         public void SetLiveAlphaCandidate(Bitmap? liveImage)
         {
             var previous = liveAlphaCandidate;
-            liveAlphaCandidate = liveImage == null ? null : new LiveAlphaCandidate(new Bitmap(liveImage));
+            liveAlphaCandidate = liveImage == null ? null : new LiveAlphaCandidate(BitmapPixels.Copy(liveImage));
             previous?.Bitmap.Dispose();
         }
 
@@ -399,7 +399,7 @@ namespace screenzap.Components
                     var winrtThumb = ClipboardImageDecoder.ComputeRgbThumbprint(winrtDecoded);
                     if (winrtThumb.AsSpan().SequenceEqual(candidate.RgbThumbprint))
                     {
-                        return new Bitmap(candidate.Bitmap);
+                        return BitmapPixels.Copy(candidate.Bitmap);
                     }
                 }
 
@@ -408,7 +408,7 @@ namespace screenzap.Components
 
             // History bitmap wouldn't decode. Only the newest item is safe to back-fill from the
             // live capture (it's the entry currently on the clipboard); older items could be anything.
-            return isNewest ? new Bitmap(candidate.Bitmap) : null;
+            return isNewest ? BitmapPixels.Copy(candidate.Bitmap) : null;
         }
 
         /// <summary>
@@ -446,7 +446,7 @@ namespace screenzap.Components
 
                 using var ms = new MemoryStream(bytes);
                 using var decoded = Image.FromStream(ms, useEmbeddedColorManagement: false, validateImageData: false);
-                return new Bitmap(decoded);
+                return BitmapPixels.Copy(decoded);
             }
             catch (Exception ex)
             {

@@ -67,6 +67,19 @@ namespace screenzap.Components
             Changed?.Invoke(this, EventArgs.Empty);
         }
 
+        internal void PrependImportedImages(IReadOnlyList<ClipboardHistoryItem> imported)
+        {
+            // Windows history refresh merges local entries by timestamp. Keep the order of the
+            // drop or file picker even when a refresh runs after the import.
+            var importedUtc = DateTime.UtcNow;
+            for (int i = 0; i < imported.Count; i++)
+                imported[i].CreatedUtc = importedUtc.AddTicks(-i);
+
+            items.InsertRange(0, imported);
+            TrimToMax();
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
         private void TrimToMax()
         {
             while (items.Count > MaxItems)

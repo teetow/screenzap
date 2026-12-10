@@ -135,17 +135,17 @@ namespace screenzap
 
             try
             {
-                // Ignore our own writes: they're already the item the WinRT service is tracking, and
-                // re-publishing would only race the internal-write suppression window.
-                if (clipboardEditorHost?.IsInternalClipboardWriteWindow() == true)
-                {
-                    return;
-                }
-
                 // TryRead returns null for non-image clipboards, which clears any stale candidate so
                 // it can't attach to a later unrelated history item.
                 using var alpha = ClipboardImageDecoder.TryRead(Clipboard.GetDataObject());
                 service?.SetLiveAlphaCandidate(alpha);
+
+                // Our writes already have a Screenzap history item. Windows history can still
+                // need the alpha-preserving candidate to match that item after a refresh.
+                if (host?.IsInternalClipboardWriteWindow() == true)
+                {
+                    return;
+                }
 
                 // Some Chrome image copies are deliberately excluded from Windows clipboard
                 // history. Observe the live clipboard directly so those images still enter
@@ -472,13 +472,6 @@ namespace screenzap
             catch (ExternalException ex)
             {
                 Logger.Log($"Failed to observe live clipboard image: {ex.Message}");
-            }
-
-            var top = host.HistoryStore.TopItem;
-            if (top == null)
-            {
-                tray.ShowNotification("Clipboard empty", "Clipboard does not contain image data.", TrayNotificationKind.Info);
-                return;
             }
 
             host.ActivatePreferredHistoryItem();

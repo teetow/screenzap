@@ -2,6 +2,7 @@ using screenzap.Components.Shared;
 using screenzap.lib;
 using System.Drawing;
 using System.Windows.Forms;
+using Windows.Storage;
 
 namespace screenzap.Components;
 internal sealed class ClipboardDocumentHost : IDisposable
@@ -354,6 +355,57 @@ internal sealed class ClipboardDocumentHost : IDisposable
     {
         if (!historyStore.Items.Contains(item) || !ActivateHistoryItem(item)) return false;
         return ExportActiveItemToClipboard();
+    }
+
+    internal async Task<bool> ImportImageFilesAsync(IReadOnlyList<IStorageItem> files)
+    {
+        var imported = new List<ClipboardHistoryItem>();
+        try
+        {
+            foreach (var storageItem in files)
+            {
+                if (IsDisposed || imported.Count == ClipboardHistoryStore.MaxItems) break;
+                if (storageItem is not StorageFile file) continue;
+
+                try
+                {
+                    var item = await Task.Run(async () =>
+                    {
+                        using var image = await ImageFileDecoder.ReadAsync(file);
+                        return ClipboardHistoryItem.FromImage(image);
+                    });
+                    imported.Add(item);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log($"Couldn't import {file.Name}: {ex.Message}");
+                }
+            }
+
+            if (IsDisposed) return false;
+            if (imported.Count == 0)
+            {
+                UpdateStatusText("No images imported. Choose a supported image file.");
+                return false;
+            }
+
+            var first = imported[0];
+            int count = imported.Count;
+            historyStore.PrependImportedImages(imported);
+            imported.Clear();
+
+            bool copied = SetItemAsClipboard(first);
+            string message = count == 1 ? "Imported 1 image." : $"Imported {count} images.";
+            if (count < files.Count) message += $" Skipped {files.Count - count}.";
+            if (!copied) message += " Couldn't update the clipboard.";
+            UpdateStatusText(message);
+            return true;
+        }
+        finally
+        {
+            foreach (var item in imported)
+                item.Dispose();
+        }
     }
 
     private void DuplicateItem(ClipboardHistoryItem item)

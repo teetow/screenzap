@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using screenzap.lib;
 
 namespace screenzap.Components
 {
@@ -163,7 +164,7 @@ namespace screenzap.Components
 
         public Guid Id { get; }
         public ClipboardItemKind Kind { get; }
-        public DateTime CreatedUtc { get; }
+        public DateTime CreatedUtc { get; internal set; }
 
         /// <summary>Windows clipboard history item Id (from WinRT), if this entry originated there.</summary>
         public string? SystemHistoryId { get; set; }
@@ -828,8 +829,7 @@ namespace screenzap.Components
             {
                 using var stream = Content.OpenRead();
                 using var decoded = new Bitmap(stream);
-                // Detach from the backing stream so the returned bitmap owns its pixels.
-                return new Bitmap(decoded);
+                return BitmapPixels.Copy(decoded);
             }
 
             public static bool ContentEquals(StoredImage? a, StoredImage? b)

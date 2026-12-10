@@ -7,6 +7,7 @@ namespace screenzap.Components.Shared
     {
         private static readonly Dictionary<EditorCommandId, EditorCommandDescriptor> Commands = new()
         {
+            { EditorCommandId.ImportImages, new EditorCommandDescriptor { Id = EditorCommandId.ImportImages, Label = "Import Images…", ToolTip = "Import image files into clipboard history", Shortcut = Keys.Control | Keys.O } },
             { EditorCommandId.Save, new EditorCommandDescriptor { Id = EditorCommandId.Save, Label = "Save", ToolTip = "Save", Shortcut = Keys.Control | Keys.S } },
             { EditorCommandId.SaveAs, new EditorCommandDescriptor { Id = EditorCommandId.SaveAs, Label = "Save As", ToolTip = "Save As", Shortcut = Keys.Control | Keys.Shift | Keys.S } },
             { EditorCommandId.Copy, new EditorCommandDescriptor { Id = EditorCommandId.Copy, Label = "Copy", ToolTip = "Copy to Clipboard", Shortcut = Keys.Control | Keys.C } },
@@ -38,6 +39,7 @@ namespace screenzap.Components.Shared
             { EditorCommandId.ResizeImage, new EditorCommandDescriptor { Id = EditorCommandId.ResizeImage, Label = "Resize Image...", ToolTip = "Resize the image" } },
             { EditorCommandId.CensorTool, new EditorCommandDescriptor { Id = EditorCommandId.CensorTool, Label = "Censor", ToolTip = "Detect text and censor selections", Shortcut = Keys.Control | Keys.E } },
             { EditorCommandId.ReplaceBackground, new EditorCommandDescriptor { Id = EditorCommandId.ReplaceBackground, Label = "Replace Background", ToolTip = "Replace the background", Shortcut = Keys.Control | Keys.B } },
+            { EditorCommandId.RemoveBackground, new EditorCommandDescriptor { Id = EditorCommandId.RemoveBackground, Label = "Remove Background", ToolTip = "Mark regions to keep or make transparent" } },
             { EditorCommandId.ColorCorrect, new EditorCommandDescriptor { Id = EditorCommandId.ColorCorrect, Label = "Color Correct...", ToolTip = "Adjust color / levels" } },
             { EditorCommandId.EmojiTool, new EditorCommandDescriptor { Id = EditorCommandId.EmojiTool, Label = "Emoji", ToolTip = "Drag emoji onto the image" } },
             { EditorCommandId.FitImageToView, new EditorCommandDescriptor { Id = EditorCommandId.FitImageToView, Label = "Fit Image", ToolTip = "Fit the image in the viewport" } },

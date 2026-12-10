@@ -1091,6 +1091,12 @@ namespace screenzap
 
         private void ViewportPaint(object? sender, ViewportPaintEventArgs e)
         {
+            if (CurrentTool == ActiveTool.RemoveBackground)
+            {
+                DrawBackgroundRegions(e.Graphics, e.ClipRectangle);
+                return;
+            }
+
             DrawCanvasResizeOverlay(e.Graphics);
             if (isDrawingRubberBand)
             {
