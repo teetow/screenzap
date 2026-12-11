@@ -21,7 +21,7 @@ internal sealed partial class EditorWindow
         root.DragOver += (_, e) =>
         {
             if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-            e.AcceptedOperation = imageImportInProgress ? DataPackageOperation.None : DataPackageOperation.Copy;
+            e.AcceptedOperation = imageImportInProgress || IsGifViewOpen ? DataPackageOperation.None : DataPackageOperation.Copy;
             e.Handled = true;
         };
         root.Drop += DropImageFiles;
@@ -65,7 +65,7 @@ internal sealed partial class EditorWindow
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
         e.Handled = true;
         e.AcceptedOperation = DataPackageOperation.None;
-        if (imageImportInProgress) return;
+        if (imageImportInProgress || IsGifViewOpen) return;
 
         var deferral = e.GetDeferral();
         imageImportInProgress = true;

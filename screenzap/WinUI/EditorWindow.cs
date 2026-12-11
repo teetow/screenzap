@@ -33,6 +33,8 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
     private readonly ClipboardDocumentHost host;
     private readonly ImageDocumentEditor editor;
     private readonly Grid root = new();
+    private readonly Grid imageLayout = new();
+    private readonly MenuBar editorMenu;
     private readonly EditorCanvas canvas = new() { IsTabStop = true };
     private readonly StackPanel inspector = new() { Spacing = 16, Padding = new Thickness(20) };
     private readonly StackPanel filmstrip = new() { Orientation = Orientation.Horizontal, Spacing = 8, Padding = new Thickness(12, 6, 12, 10) };
@@ -83,29 +85,34 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         root.RequestedTheme = ElementTheme.Dark;
         root.Background = Brush(31, 33, 37);
         root.RowDefinitions.Add(new() { Height = new GridLength(40) });
-        root.RowDefinitions.Add(new() { Height = GridLength.Auto });
         root.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
-        root.RowDefinitions.Add(new() { Height = new GridLength(10) });
-        root.RowDefinitions.Add(historyRow);
-        root.RowDefinitions.Add(new() { Height = new GridLength(34) });
+        imageLayout.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        imageLayout.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
+        imageLayout.RowDefinitions.Add(new() { Height = new GridLength(10) });
+        imageLayout.RowDefinitions.Add(historyRow);
+        imageLayout.RowDefinitions.Add(new() { Height = new GridLength(34) });
+        editorMenu = BuildMenus();
         BuildTitleBar();
         BuildOperations();
         BuildWorkspace();
         BuildHistory();
         BuildStatus();
+        Place(root, imageLayout, 1);
+        BuildGifView();
         Content = root;
         root.SizeChanged += (_, _) => { foreach (var label in operationLabels) label.Visibility = root.ActualWidth < 1120 ? Visibility.Collapsed : Visibility.Visible; };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(canvas, "Image canvas");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(canvas, "EditorCanvas");
         AppWindow.Resize(new SizeInt32(1280, 900));
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "res", "screenzap-icon.ico"));
-        AppWindow.Closing += (_, e) => { if (!shuttingDown) { e.Cancel = true; AppWindow.Hide(); stateTimer.Stop(); } };
+        AppWindow.Closing += (_, e) => { if (!shuttingDown) { e.Cancel = true; CloseGifView(restoreFocus: false); AppWindow.Hide(); stateTimer.Stop(); } };
         editor.CanvasFocusRequested = () => canvas.Focus(FocusState.Programmatic);
+        editor.TryPasteClipboardGif = TryOpenClipboardGif;
         editor.SurfaceInvalidated += InvalidateCanvas;
         editor.SurfaceNotification = (title, message) => { notification = $"{title}: {message}"; notificationUntil = DateTime.UtcNow.AddSeconds(15); RefreshState(); };
         InitializeNativeDrop();
         var importShortcut = new KeyboardAccelerator { Key = VirtualKey.O, Modifiers = VirtualKeyModifiers.Control };
-        importShortcut.Invoked += (_, e) => { e.Handled = true; Execute(EditorCommandId.ImportImages); };
+        importShortcut.Invoked += (_, e) => { if (!IsGifViewOpen) { e.Handled = true; Execute(EditorCommandId.ImportImages); } };
         root.KeyboardAccelerators.Add(importShortcut);
         host.StateChanged += QueueStateRefresh;
         host.HistoryStore.Changed += HistoryChanged;
@@ -163,6 +170,8 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
     internal void Shutdown()
     {
         shuttingDown = true;
+        editor.TryPasteClipboardGif = null;
+        CloseGifView(restoreFocus: false);
         stateTimer.Stop();
         editor.SurfaceInvalidated -= InvalidateCanvas;
         host.StateChanged -= QueueStateRefresh;
@@ -234,8 +243,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         bar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         bar.ColumnDefinitions.Add(new() { Width = new GridLength(140) });
-        var menu = BuildMenus();
-        Place(bar, menu, 0);
+        Place(bar, editorMenu, 0);
         var drag = new Grid { Background = new SolidColorBrush(Colors.Transparent) };
         drag.Children.Add(documentTitle);
         documentTitle.HorizontalAlignment = HorizontalAlignment.Center;
@@ -274,7 +282,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         commit.Foreground = Accent;
         files.Children.Add(commit);
         Place(bar, files, 0, 1);
-        Place(root, bar, 1);
+        Place(imageLayout, bar, 0);
     }
     private void BuildWorkspace()
     {
@@ -300,7 +308,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         Place(workspace, canvas, 0, 1);
         var scroll = new ScrollViewer { Content = inspector, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Background = Brush(34, 36, 40) };
         Place(workspace, scroll, 0, 2);
-        Place(root, workspace, 2);
+        Place(imageLayout, workspace, 1);
     }
     private void BuildHistory()
     {
@@ -313,7 +321,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
             historyDirty = true;
             RefreshState();
         };
-        Place(root, historyResizeHandle, 3);
+        Place(imageLayout, historyResizeHandle, 2);
         var history = new Grid { Background = Brush(28, 30, 33) };
         history.RowDefinitions.Add(new() { Height = new GridLength(34) });
         history.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
@@ -337,7 +345,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         historyScroll = new ScrollViewer { Content = filmstrip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(historyScroll, "HistoryScroll");
         Place(history, historyScroll, 1);
-        Place(root, history, 4);
+        Place(imageLayout, history, 3);
     }
     private void BuildStatus()
     {
@@ -354,11 +362,11 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         controls.Children.Add(PlainButton("\uE740", "Actual size", () => editor.SurfaceSetZoom(1), "100%"));
         controls.Children.Add(CommandButton(EditorCommandId.ToggleTransparencyGrid, "\uE80A", "Transparency"));
         Place(bar, controls, 0, 1);
-        Place(root, bar, 5);
+        Place(imageLayout, bar, 4);
     }
     private void RefreshState()
     {
-        if (shuttingDown) return;
+        if (shuttingDown || IsGifViewOpen) return;
         var item = host.HistoryStore.ActiveItem;
         bool dirty = item?.IsDirty == true;
         if (displayedDirty != dirty)
@@ -422,6 +430,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
     }
     private void ResizeCanvas()
     {
+        if (IsGifViewOpen) return;
         double nextScale = root.XamlRoot?.RasterizationScale ?? 1;
         var size = new Size(Math.Max(1, (int)Math.Round(canvas.ActualWidth * nextScale)), Math.Max(1, (int)Math.Round(canvas.ActualHeight * nextScale)));
         if (nextScale == scale && size == editor.SurfaceViewportSize) return;
@@ -432,7 +441,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
     }
     private void DrawCanvas(CanvasControl sender, CanvasDrawEventArgs args)
     {
-        if (shuttingDown) return;
+        if (shuttingDown || IsGifViewOpen) return;
         int width = Math.Max(1, (int)Math.Round(canvas.ActualWidth * scale)), height = Math.Max(1, (int)Math.Round(canvas.ActualHeight * scale));
         if (frame == null || frame.Width != width || frame.Height != height)
         {

@@ -1016,9 +1016,9 @@ namespace screenzap
             return CopySelectionToClipboard();
         }
 
-        internal bool PasteFromClipboardForDiagnostics()
+        internal bool PasteFromClipboardForDiagnostics(IDataObject? data = null)
         {
-            return TryPasteImageFromClipboard();
+            return TryPasteImageFromClipboard(data);
         }
 
         internal void SetInternalClipboardImageForDiagnostics(Bitmap source)
@@ -1763,7 +1763,9 @@ namespace screenzap
             }
         }
 
-        private bool TryPasteImageFromClipboard()
+        internal Func<IDataObject, bool>? TryPasteClipboardGif { get; set; }
+
+        private bool TryPasteImageFromClipboard(IDataObject? data = null)
         {
             Image? clipboardImage = null;
             if (internalClipboardImage != null)
@@ -1773,15 +1775,25 @@ namespace screenzap
 
             try
             {
-                if (clipboardImage == null)
+                if (clipboardImage == null || TryPasteClipboardGif != null)
                 {
-                    clipboardImage = ClipboardImageDecoder.TryRead(Clipboard.GetDataObject());
+                    data ??= Clipboard.GetDataObject();
+                    if (data != null && TryPasteClipboardGif?.Invoke(data) == true)
+                    {
+                        clipboardImage?.Dispose();
+                        return true;
+                    }
+                    clipboardImage ??= ClipboardImageDecoder.TryRead(data);
                 }
             }
-            catch (ExternalException ex)
+            catch (ExternalException ex) when (clipboardImage == null)
             {
                 NotifySurface($"Failed to access the clipboard.\n{ex.Message}", WindowTitleBase);
                 return true;
+            }
+            catch (ExternalException)
+            {
+                // The clipboard can be locked while the editor's last copied selection is usable.
             }
 
             if (clipboardImage == null)

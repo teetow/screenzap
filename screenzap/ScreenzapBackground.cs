@@ -39,6 +39,9 @@ namespace screenzap
         private static bool zapResourceUnavailable;
 
         private ClipboardMonitor? clipboardMonitor;
+        private uint clipboardGifSequence;
+        private Task<ClipboardGifResult>? clipboardGif;
+        private CancellationTokenSource? clipboardGifDownload;
         private string? lastQrPayload;
         private DateTime lastQrNotificationUtc;
 
@@ -80,6 +83,7 @@ namespace screenzap
         {
             if (isShuttingDown) return;
             isShuttingDown = true;
+            clipboardGifDownload?.Cancel();
             captureOverlay?.Dispose();
             captureOverlay = null;
             rectCaptureHook.Dispose();
@@ -128,29 +132,20 @@ namespace screenzap
         {
             var service = systemHistoryService;
             var host = clipboardEditorHost;
-            if (service == null && host == null)
-            {
-                return;
-            }
-
             try
             {
                 // TryRead returns null for non-image clipboards, which clears any stale candidate so
                 // it can't attach to a later unrelated history item.
-                using var alpha = ClipboardImageDecoder.TryRead(Clipboard.GetDataObject());
+                uint sequence = ClipboardGifWriter.GetClipboardSequenceNumber();
+                var data = Clipboard.GetDataObject();
+                using var alpha = ClipboardImageDecoder.TryRead(data);
                 service?.SetLiveAlphaCandidate(alpha);
-
-                // Our writes already have a Screenzap history item. Windows history can still
-                // need the alpha-preserving candidate to match that item after a refresh.
-                if (host?.IsInternalClipboardWriteWindow() == true)
-                {
-                    return;
-                }
 
                 // Some Chrome image copies are deliberately excluded from Windows clipboard
                 // history. Observe the live clipboard directly so those images still enter
                 // Screenzap history; the seeded marker lets a later WinRT item absorb this fallback.
-                if (alpha != null && host != null)
+                // Our own writes already have a Screenzap history item.
+                if (alpha != null && host != null && !host.IsInternalClipboardWriteWindow())
                 {
                     var (observed, added) = host.HistoryStore.EnsureTopObservedImage(alpha);
                     if (added)
@@ -159,10 +154,62 @@ namespace screenzap
                         host.OnObservedClipboardItem(observed);
                     }
                 }
+                var gif = TrackClipboardGif(data, alpha != null, sequence);
+                if (alpha != null || gif != null) ClipboardImageObserved?.Invoke(gif);
             }
             catch (Exception ex)
             {
                 Logger.Log($"Failed to capture live alpha candidate: {ex.Message}");
+            }
+        }
+
+        private Task<ClipboardGifResult>? TrackClipboardGif(IDataObject? data, bool hasStill, uint sequence)
+        {
+            if (sequence == 0 || sequence != ClipboardGifWriter.GetClipboardSequenceNumber()) return null;
+            if (sequence == clipboardGifSequence) return clipboardGif;
+
+            clipboardGifDownload?.Cancel();
+            clipboardGifSequence = sequence;
+            clipboardGif = null;
+            if (ClipboardGif.ReadBytes(data) is { } bytes)
+            {
+                return clipboardGif = Task.Run(() => ClipboardGif.ValidateAnimation(bytes) with { ReadyToPaste = true });
+            }
+            if (data == null || !hasStill || ClipboardGif.FindSource(data) is not { } source)
+                return null;
+
+            var download = new CancellationTokenSource();
+            clipboardGifDownload = download;
+            return clipboardGif = RecoverClipboardGifAsync(source, sequence, download);
+        }
+
+        private async Task<ClipboardGifResult> RecoverClipboardGifAsync(Uri source, uint sequence, CancellationTokenSource download)
+        {
+            try
+            {
+                var result = await ClipboardGif.RecoverAsync(source, download.Token);
+                if (result.Bytes is not { } bytes || download.IsCancellationRequested) return result;
+
+                try
+                {
+                    if (await ClipboardGifWriter.TryReplaceAsync(tray.Handle, sequence, bytes, download.Token) is { } published)
+                    {
+                        clipboardGifSequence = published;
+                        clipboardEditorHost?.BeginInternalClipboardWrite();
+                        return result with { ReadyToPaste = true };
+                    }
+                }
+                catch (OperationCanceledException) when (download.IsCancellationRequested) { }
+                catch (Exception error)
+                {
+                    Logger.Log($"Clipboard GIF write failed: {error.GetType().Name}");
+                }
+                return result;
+            }
+            finally
+            {
+                if (clipboardGifDownload == download) clipboardGifDownload = null;
+                download.Dispose();
             }
         }
 
@@ -390,7 +437,15 @@ namespace screenzap
 
         private void SaveClipboard()
         {
-            using var img = ClipboardImageDecoder.TryRead(Clipboard.GetDataObject());
+            var data = Clipboard.GetDataObject();
+            if (ClipboardGif.ReadBytes(data) is { } gif)
+            {
+                var fname = FileUtils.BuildCapturePath(".gif");
+                File.WriteAllBytes(fname, gif);
+                tray.ShowNotification("GIF saved", $"Saved to {fname}", TrayNotificationKind.Info, () => RevealInExplorer(fname));
+                return;
+            }
+            using var img = ClipboardImageDecoder.TryRead(data);
             if (img != null)
             {
                 var fname = FileUtils.SaveImage(img);
@@ -452,13 +507,16 @@ namespace screenzap
                 summaryEvery: 1);
 
             var host = EnsureClipboardHost();
+            Task<ClipboardGifResult>? gif = null;
 
             // Always consult the live clipboard. Chrome can publish a valid image without adding it
             // to Windows clipboard history, so relying on WinRT whenever our list is non-empty leaves
             // the editor stuck on an older item. EnsureTopObservedImage deduplicates unchanged opens.
             try
             {
-                using var img = ClipboardImageDecoder.TryRead(Clipboard.GetDataObject());
+                uint sequence = ClipboardGifWriter.GetClipboardSequenceNumber();
+                var data = Clipboard.GetDataObject();
+                using var img = ClipboardImageDecoder.TryRead(data);
                 if (img != null)
                 {
                     var (observed, added) = host.HistoryStore.EnsureTopObservedImage(img);
@@ -468,6 +526,7 @@ namespace screenzap
                         host.OnObservedClipboardItem(observed);
                     }
                 }
+                gif = TrackClipboardGif(data, img != null, sequence);
             }
             catch (ExternalException ex)
             {
@@ -477,6 +536,7 @@ namespace screenzap
             host.ActivatePreferredHistoryItem();
 
             host.ShowAndActivate();
+            ClipboardGifRequested?.Invoke(gif);
         }
 
         private void ScheduleClipboardEditorWarmup()
@@ -517,8 +577,10 @@ namespace screenzap
 
             try
             {
-                var host = EnsureClipboardHost();
-
+                EnsureClipboardHost();
+                uint sequence = ClipboardGifWriter.GetClipboardSequenceNumber();
+                var data = Clipboard.GetDataObject();
+                TrackClipboardGif(data, ClipboardImageDecoder.HasAlphaCapableFormat(data), sequence);
             }
             catch (Exception ex)
             {
@@ -595,6 +657,8 @@ namespace screenzap
 
 
         internal Action<ClipboardDocumentHost, ImageDocumentEditor>? EditorHostCreated { get; set; }
+        internal Action<Task<ClipboardGifResult>?>? ClipboardImageObserved { get; set; }
+        internal Action<Task<ClipboardGifResult>?>? ClipboardGifRequested { get; set; }
         internal ClipboardDocumentHost EditorHost => EnsureClipboardHost();
         internal void OpenEditor() => ShowClipboardEditorForCurrentData();
         internal void StartBackgroundServices() => ScheduleClipboardEditorWarmup();

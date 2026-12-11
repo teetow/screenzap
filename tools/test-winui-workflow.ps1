@@ -37,7 +37,8 @@ try {
         $result = Get-Content -LiteralPath $stdout
         $result
         Get-Content -LiteralPath $stderr
-        if ($smoke.ExitCode -ne 0 -or $result -notcontains 'PASS: WinUI canvas editing, history switching, undo and redo.') {
+        if ($smoke.ExitCode -ne 0 -or $result -notcontains 'PASS: WinUI canvas editing, history switching, undo and redo.' -or
+            $result -notcontains 'PASS: WinUI clipboard viewer automatically recovers and plays a GIF.') {
             throw "The WinUI workflow failed with exit code $($smoke.ExitCode)."
         }
     } finally {

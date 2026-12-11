@@ -24,6 +24,8 @@ public sealed partial class ScreenzapApplication : Microsoft.UI.Xaml.Application
                 editorWindow.ShowEditor();
             };
         };
+        background.ClipboardImageObserved = data => editorWindow?.ObserveClipboardImage(data);
+        background.ClipboardGifRequested = source => editorWindow?.OpenClipboardGif(source);
         background.Closed += () => { editorWindow?.Shutdown(); Exit(); };
     }
 
