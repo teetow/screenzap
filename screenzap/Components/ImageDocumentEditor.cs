@@ -1988,6 +1988,7 @@ namespace screenzap
             EditorCommandId.Undo => undoStack.CanUndo,
             EditorCommandId.Redo => undoStack.CanRedo,
             EditorCommandId.Reload => true,
+            EditorCommandId.RemoveObject => CanRemoveObject,
             EditorCommandId.CropTool or EditorCommandId.ReplaceBackground => HasEditableImage && !Selection.IsEmpty,
             EditorCommandId.ApplyFloatingPaste => HasSelectedLayer,
             EditorCommandId.CopySvgPoster or EditorCommandId.CopySvgPhoto or EditorCommandId.CopySvgBlackAndWhite => HasEditableImage && !isTracing,

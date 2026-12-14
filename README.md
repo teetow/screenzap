@@ -18,6 +18,8 @@ Double-click the tray icon (or choose **Edit Clipboard Image**) to open the WinU
 
 Drag the divider above History to resize the drawer. **Use as clipboard** copies the selected image and moves it to the front; the same action is available by right-clicking a thumbnail. The document stays editable. History images and emoji can be dragged onto the canvas. Resize, perspective correction, free rotation, OCR censoring, background replacement, color correction, text optimization and De-JPEG use the existing editing algorithms. The View controls below the history provide zoom, Fit, 100% and transparency.
 
+To remove a logo or person, use Select/Move to drag a rectangle around it, including any shadow. Press **Shift+Backspace** or choose **Remove object** in the Selection panel or Image menu. Screenzap fills the entire rectangle on the base image locally. Leave some background outside the selection for context. Undo restores the original pixels and selection.
+
 ### Modifier keys
 
 * Shift -- make selection square

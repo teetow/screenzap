@@ -35,6 +35,7 @@ namespace screenzap.Components.Shared
             { EditorCommandId.StraightenTool, new EditorCommandDescriptor { Id = EditorCommandId.StraightenTool, Label = "Perspective", ToolTip = "Adjust four corners to crop and correct perspective", Shortcut = Keys.Control | Keys.L } },
             { EditorCommandId.FreeRotateTool, new EditorCommandDescriptor { Id = EditorCommandId.FreeRotateTool, Label = "Free Rotate", ToolTip = "Drag anywhere on the canvas to rotate the image or selection. Hold Shift to snap to 15°." } },
             { EditorCommandId.DeJpeg, new EditorCommandDescriptor { Id = EditorCommandId.DeJpeg, Label = "De-JPEG", ToolTip = "Remove JPEG artifacts" } },
+            { EditorCommandId.RemoveObject, new EditorCommandDescriptor { Id = EditorCommandId.RemoveObject, Label = "Remove object", ToolTip = "Fill the selected rectangle using the surrounding image", Shortcut = Keys.Shift | Keys.Back } },
             { EditorCommandId.UpscalePhoto, new EditorCommandDescriptor { Id = EditorCommandId.UpscalePhoto, Label = "AI Upscale 2×", ToolTip = "Upscale a photo to twice its dimensions" } },
             { EditorCommandId.ResizeImage, new EditorCommandDescriptor { Id = EditorCommandId.ResizeImage, Label = "Resize Image...", ToolTip = "Resize the image" } },
             { EditorCommandId.CensorTool, new EditorCommandDescriptor { Id = EditorCommandId.CensorTool, Label = "Censor", ToolTip = "Detect text and censor selections", Shortcut = Keys.Control | Keys.E } },
@@ -67,7 +68,7 @@ namespace screenzap.Components.Shared
             if ((shortcut & Keys.Shift) == Keys.Shift) parts.Add("Shift");
             if ((shortcut & Keys.Alt) == Keys.Alt) parts.Add("Alt");
             var key = shortcut & Keys.KeyCode;
-            parts.Add(key.ToString());
+            parts.Add(key == Keys.Back ? "Backspace" : key.ToString());
             return string.Join("+", parts);
         }
     }

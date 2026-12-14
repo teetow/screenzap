@@ -41,6 +41,7 @@ namespace screenzap.Components.Shared
         OptimizeText,
         DeJpeg,
         UpscalePhoto,
+        RemoveObject,
         EmojiTool,
         FitImageToView,
         CopySvgPoster,

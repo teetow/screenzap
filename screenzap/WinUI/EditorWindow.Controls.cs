@@ -55,7 +55,7 @@ internal sealed partial class EditorWindow
         close.Click += (_, _) => { AppWindow.Hide(); stateTimer.Stop(); }; menu.Items[0].Items.Add(close);
         Group("Edit", EditorCommandId.Undo, EditorCommandId.Redo, EditorCommandId.Duplicate, EditorCommandId.Revert, EditorCommandId.Delete, EditorCommandId.ApplyFloatingPaste);
         Group("View", EditorCommandId.FitImageToView, EditorCommandId.ToggleTransparencyGrid);
-        Group("Image", EditorCommandId.CropTool, EditorCommandId.ResizeImage, EditorCommandId.ExpandCanvas, EditorCommandId.RotateRight, EditorCommandId.FlipHorizontal, EditorCommandId.FlipVertical, EditorCommandId.ReplaceBackground, EditorCommandId.RemoveBackground, EditorCommandId.ColorCorrect, EditorCommandId.OptimizeText, EditorCommandId.DeJpeg, EditorCommandId.UpscalePhoto);
+        Group("Image", EditorCommandId.CropTool, EditorCommandId.RemoveObject, EditorCommandId.ResizeImage, EditorCommandId.ExpandCanvas, EditorCommandId.RotateRight, EditorCommandId.FlipHorizontal, EditorCommandId.FlipVertical, EditorCommandId.ReplaceBackground, EditorCommandId.RemoveBackground, EditorCommandId.ColorCorrect, EditorCommandId.OptimizeText, EditorCommandId.DeJpeg, EditorCommandId.UpscalePhoto);
         var settings = new MenuBarItem { Title = "Settings" };
         void Toggle(string title, Func<bool>? get, Action<bool>? set)
         {
@@ -107,6 +107,10 @@ internal sealed partial class EditorWindow
         }
         switch (kind)
         {
+            case "None":
+                inspector.Children.Add(new TextBlock { Text = "Drag a rectangle around the object and its shadow.", TextWrapping = TextWrapping.Wrap, Opacity = .8 });
+                inspector.Children.Add(CommandButton(EditorCommandId.RemoveObject, "\uE75C", "Remove object"));
+                break;
             case "Arrow":
             case "Rectangle":
             case "Highlighter":

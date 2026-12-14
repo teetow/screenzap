@@ -31,6 +31,7 @@ internal sealed partial class EditorWindow
                 case EditorCommandId.SaveAs: await SaveAsDialog(); break;
                 case EditorCommandId.ResizeImage: await ResizeDialog(); break;
                 case EditorCommandId.EmojiTool: ShowEmojiFlyout(); break;
+                case EditorCommandId.RemoveObject: await RemoveObjectDialog(); break;
                 case EditorCommandId.DeJpeg: await DeJpegDialog(); break;
                 case EditorCommandId.UpscalePhoto: await UpscalePhotoDialog(); break;
                 default: host.ExecuteHostCommand(command); break;
@@ -81,19 +82,39 @@ internal sealed partial class EditorWindow
         if (image == null) return;
         long revision = editor.SurfaceRevision;
         using var input = new DeJpegBitmap(image);
-        var progressText = new TextBlock { Text = "Preparing JPEG cleanup…", TextWrapping = TextWrapping.Wrap };
-        var content = new StackPanel { Spacing = 16 }; content.Children.Add(progressText); content.Children.Add(new ProgressBar { IsIndeterminate = true });
-        var dialog = Dialog("De-JPEG", content); dialog.PrimaryButtonText = "";
-        using var cancellation = new CancellationTokenSource();
-        var show = dialog.ShowAsync();
-        dialog.Closing += (_, _) => cancellation.Cancel();
-        try
+        await RunFilterDialog("De-JPEG", "Preparing JPEG cleanup…", async (progress, token) =>
         {
-            var bytes = await new OnnxDeJpegFilter().CleanAsync(input.Png, new Progress<string>(value => progressText.Text = value), cancellation.Token);
-            cancellation.Token.ThrowIfCancellationRequested();
+            var bytes = await new OnnxDeJpegFilter().CleanAsync(input.Png, progress, token);
+            token.ThrowIfCancellationRequested();
             using var result = input.Restore(bytes);
-            if (!editor.ApplyDeJpeg(result, revision)) progressText.Text = "The image changed during cleanup. Please try again.";
-        }
+            if (!editor.ApplyDeJpeg(result, revision))
+                throw new InvalidOperationException("The image changed. Please try again.");
+        });
+    }
+    private async Task RemoveObjectDialog()
+    {
+        using var crop = editor.CaptureRemovalContext(out var mask);
+        if (crop == null) return;
+        var selection = editor.SurfaceSelection;
+        long revision = editor.SurfaceRevision;
+        await RunFilterDialog("Remove object", "Filling the selection…", async (_, token) =>
+        {
+            using var patch = await ObjectRemovalFilter.RemoveAsync(crop, mask, token);
+            token.ThrowIfCancellationRequested();
+            if (!editor.ApplyObjectRemoval(patch, selection, revision))
+                throw new InvalidOperationException("The image or selection changed. Please try again.");
+        });
+        canvas.Focus(FocusState.Programmatic);
+    }
+    private async Task RunFilterDialog(string title, string message, Func<IProgress<string>, CancellationToken, Task> operation)
+    {
+        var progressText = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap };
+        var content = new StackPanel { Spacing = 16 }; content.Children.Add(progressText); content.Children.Add(new ProgressBar { IsIndeterminate = true });
+        var dialog = Dialog(title, content); dialog.PrimaryButtonText = "";
+        using var cancellation = new CancellationTokenSource();
+        dialog.Closing += (_, _) => cancellation.Cancel();
+        var show = dialog.ShowAsync();
+        try { await operation(new Progress<string>(value => progressText.Text = value), cancellation.Token); }
         catch (OperationCanceledException) { }
         finally { dialog.Hide(); await show; }
     }
@@ -114,20 +135,13 @@ internal sealed partial class EditorWindow
             return;
 
         long revision = editor.SurfaceRevision;
-        var progressText = new TextBlock { Text = "Preparing AI photo upscale…", TextWrapping = TextWrapping.Wrap };
-        var content = new StackPanel { Spacing = 16 }; content.Children.Add(progressText); content.Children.Add(new ProgressBar { IsIndeterminate = true });
-        var dialog = Dialog("AI Upscale 2×", content); dialog.PrimaryButtonText = "";
-        using var cancellation = new CancellationTokenSource();
-        var show = dialog.ShowAsync();
-        dialog.Closing += (_, _) => cancellation.Cancel();
-        try
+        await RunFilterDialog("AI Upscale 2×", "Preparing AI photo upscale…", async (progress, token) =>
         {
-            using var result = await new OnnxPhotoUpscaleFilter().UpscaleAsync(image, new Progress<string>(value => progressText.Text = value), cancellation.Token);
-            cancellation.Token.ThrowIfCancellationRequested();
-            if (!editor.ApplyPhotoUpscale(result, revision)) progressText.Text = "The image changed during upscaling. Please try again.";
-        }
-        catch (OperationCanceledException) { }
-        finally { dialog.Hide(); await show; }
+            using var result = await new OnnxPhotoUpscaleFilter().UpscaleAsync(image, progress, token);
+            token.ThrowIfCancellationRequested();
+            if (!editor.ApplyPhotoUpscale(result, revision))
+                throw new InvalidOperationException("The image changed. Please try again.");
+        });
     }
     private void BuildColorInspector()
     {

@@ -20,6 +20,33 @@ internal sealed partial class EditorWindow
             var edited = host.HistoryStore.ActiveItem!;
             var untouched = host.HistoryStore.Items.Single(item => item.Id != edited.Id);
 
+            await WaitForUi(() => canvas.IsLoaded && root.XamlRoot != null, "Canvas did not load.");
+            editor.TestFireMouseDownAtImagePixel(new(500, 150), MouseButtons.Left);
+            editor.TestFireMouseMoveAtImagePixel(new(870, 430), MouseButtons.Left);
+            editor.TestFireMouseUpAtImagePixel(new(870, 430), MouseButtons.Left);
+            if (!HandleCanvasKey(Keys.Shift | Keys.Back))
+                throw new InvalidOperationException("Shift+Backspace did not start object removal.");
+            await WaitForUi(() => editor.SurfaceSelection.IsEmpty && commandButtons[EditorCommandId.Undo].IsEnabled &&
+                canvas.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused, "Object removal did not finish with canvas focus.");
+            if (!HandleCanvasKey(Keys.Control | Keys.Z) || host.CanExecuteHostCommand(EditorCommandId.Undo))
+                throw new InvalidOperationException("Object removal should require exactly one undo.");
+            using (var original = editor.SurfaceCopyBase())
+            {
+                if (original!.GetPixel(680, 300).ToArgb() != System.Drawing.Color.DarkOrange.ToArgb())
+                    throw new InvalidOperationException("One undo did not restore the removed object.");
+            }
+            RefreshState();
+            var remove = commandButtons[EditorCommandId.RemoveObject];
+            remove.Focus(Microsoft.UI.Xaml.FocusState.Pointer);
+            Invoke(remove);
+            await WaitForUi(() => editor.SurfaceSelection.IsEmpty && canvas.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused,
+                "Remove object button did not return focus to the canvas.");
+            if (!HandleCanvasKey(Keys.Control | Keys.Z) || host.CanExecuteHostCommand(EditorCommandId.Undo))
+                throw new InvalidOperationException("Button removal should require exactly one undo.");
+            HandleCanvasKey(Keys.Escape);
+            RefreshState();
+            Console.WriteLine("PASS: Shift+Backspace and Remove object each restore canvas focus and undo in one step.");
+
             Invoke(commandButtons[EditorCommandId.RemoveBackground]);
             await WaitForUi(() => toolApplyButton?.IsEnabled == true, "Background regions were unavailable.");
             Invoke(toolApplyButton!);

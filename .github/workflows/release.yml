@@ -49,6 +49,9 @@ jobs:
       - name: Prepare photo upscale model
         run: ./tools/upscale/prepare.ps1
 
+      - name: Prepare object removal model
+        run: ./tools/removal/prepare.ps1
+
       - name: Publish
         env:
           DOTNET_PROCESSOR_COUNT: '4'

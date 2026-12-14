@@ -142,14 +142,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         canvas.PointerWheelChanged += (_, e) => { var p = e.GetCurrentPoint(canvas); editor.SurfaceWheel(CanvasPoint(p.Position), p.Properties.MouseWheelDelta); e.Handled = true; };
         canvas.KeyDown += (_, e) =>
         {
-            var keys = KeyData(e.Key);
-            if (editor.IsResizingCanvas) e.Handled = editor.SurfaceKey(keys);
-            else if (editor.SurfaceColorAdjusting && !editor.SurfaceEditingText && keys is System.Windows.Forms.Keys.Enter or System.Windows.Forms.Keys.Escape) { EndColorAdjustment(keys == System.Windows.Forms.Keys.Enter); e.Handled = true; }
-            else if (keys == (System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Enter)) { Execute(EditorCommandId.CommitEdits); e.Handled = true; }
-            else if (keys == (System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.R)) { Execute(EditorCommandId.Reload); e.Handled = true; }
-            else if (keys == (System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Shift | System.Windows.Forms.Keys.S)) { Execute(EditorCommandId.SaveAs); e.Handled = true; }
-            else if (editor.SurfaceEditingText && keys == (System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Z)) { Execute(EditorCommandId.Undo); e.Handled = true; }
-            else { e.Handled = editor.SurfaceKey(keys); }
+            e.Handled = HandleCanvasKey(KeyData(e.Key));
             RefreshState();
         };
         canvas.KeyUp += (_, e) => editor.SurfaceKey(KeyData(e.Key), true);
@@ -471,6 +464,22 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         if (doubleClick) editor.SurfacePointer(3, point, MouseButton(p.Properties), 2);
         lastPress = Environment.TickCount64; lastPressPoint = point; e.Handled = true;
         inspectorKey = ""; RefreshState();
+    }
+    private bool HandleCanvasKey(System.Windows.Forms.Keys keys)
+    {
+        if (editor.IsResizingCanvas) return editor.SurfaceKey(keys);
+        if (editor.SurfaceColorAdjusting && !editor.SurfaceEditingText && keys is System.Windows.Forms.Keys.Enter or System.Windows.Forms.Keys.Escape) { EndColorAdjustment(keys == System.Windows.Forms.Keys.Enter); return true; }
+        if (keys == (System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Enter)) { Execute(EditorCommandId.CommitEdits); return true; }
+        if (keys == (System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.R)) { Execute(EditorCommandId.Reload); return true; }
+        if (keys == (System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Shift | System.Windows.Forms.Keys.S)) { Execute(EditorCommandId.SaveAs); return true; }
+        if (keys == EditorCommandCatalog.All[EditorCommandId.RemoveObject].Shortcut &&
+            !editor.SurfaceEditingText && host.CanExecuteHostCommand(EditorCommandId.RemoveObject))
+        {
+            Execute(EditorCommandId.RemoveObject);
+            return true;
+        }
+        if (editor.SurfaceEditingText && keys == (System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Z)) { Execute(EditorCommandId.Undo); return true; }
+        return editor.SurfaceKey(keys);
     }
     private static System.Windows.Forms.Keys KeyData(VirtualKey key)
     {
