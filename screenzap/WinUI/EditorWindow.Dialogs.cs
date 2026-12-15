@@ -91,6 +91,23 @@ internal sealed partial class EditorWindow
                 throw new InvalidOperationException("The image changed. Please try again.");
         });
     }
+    private async void RunCanvasFillDialog(Func<CancellationToken, Task> fill)
+    {
+        try
+        {
+            await RunFilterDialog("Expand Canvas", "Extending the image…", (_, token) => fill(token));
+        }
+        catch (Exception ex)
+        {
+            editor.SurfaceNotification?.Invoke("Canvas expansion failed", ex.Message);
+        }
+        finally
+        {
+            RefreshState();
+            canvas.Invalidate();
+        }
+    }
+
     private async Task RemoveObjectDialog()
     {
         using var crop = editor.CaptureRemovalContext(out var mask);

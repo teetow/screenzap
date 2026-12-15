@@ -23,17 +23,23 @@ internal static class ObjectRemovalFilter
     }
 
     // The caller owns the context bitmap. The selection is relative to that crop.
-    internal static async Task<Bitmap> RemoveAsync(Bitmap crop, Rectangle selection, CancellationToken token)
+    internal static Task<Bitmap> RemoveAsync(Bitmap crop, Rectangle selection, CancellationToken token) =>
+        FillAsync(crop, selection, false, token);
+
+    internal static Task<Bitmap> OutpaintAsync(Bitmap canvas, Rectangle retained, CancellationToken token) =>
+        FillAsync(canvas, retained, true, token);
+
+    private static async Task<Bitmap> FillAsync(Bitmap crop, Rectangle selection, bool outside, CancellationToken token)
     {
         await OnnxInferenceRuntime.Gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            return await Task.Run(() => Remove(crop, selection, token), token).ConfigureAwait(false);
+            return await Task.Run(() => Fill(crop, selection, outside, token), token).ConfigureAwait(false);
         }
         finally { OnnxInferenceRuntime.Gate.Release(); }
     }
 
-    private static Bitmap Remove(Bitmap crop, Rectangle selection, CancellationToken token)
+    private static Bitmap Fill(Bitmap crop, Rectangle selection, bool outside, CancellationToken token)
     {
         float scale = (float)Side / Math.Max(crop.Width, crop.Height);
         int width = Math.Max(1, (int)Math.Round(crop.Width * scale));
@@ -56,12 +62,22 @@ internal static class ObjectRemovalFilter
         // out of the model's context without enlarging the edit on the canvas.
         var mask = Rectangle.FromLTRB((int)Math.Floor(target.Left), (int)Math.Floor(target.Top),
             (int)Math.Ceiling(target.Right), (int)Math.Ceiling(target.Bottom));
-        if (mask.Width + 4 < width || mask.Height + 4 < height) mask.Inflate(2, 2);
+        if (outside)
+        {
+            // Keep bicubic bleed from the empty border out of the known region.
+            int dx = target.Width > 6 ? 2 : 0, dy = target.Height > 6 ? 2 : 0;
+            mask = Rectangle.FromLTRB(
+                selection.Left == 0 ? 0 : mask.Left + dx,
+                selection.Top == 0 ? 0 : mask.Top + dy,
+                selection.Right == crop.Width ? width : mask.Right - dx,
+                selection.Bottom == crop.Height ? height : mask.Bottom - dy);
+        }
+        else if (mask.Width + 4 < width || mask.Height + 4 < height) mask.Inflate(2, 2);
         var input = new float[4 * Plane];
         for (int i = 0; i < Plane; i++)
         {
             int x = Mirror(i % Side, width), y = Mirror(i / Side, height);
-            if (mask.Contains(x, y))
+            if (mask.Contains(x, y) != outside)
             {
                 input[3 * Plane + i] = 1;
                 continue;
@@ -89,7 +105,8 @@ internal static class ObjectRemovalFilter
         catch (OnnxRuntimeException) when (token.IsCancellationRequested)
         { throw new OperationCanceledException(token); }
         token.ThrowIfCancellationRequested();
-        var patch = new Bitmap(selection.Width, selection.Height);
+        if (outside) target = new RectangleF(0, 0, width, height);
+        var patch = new Bitmap(outside ? crop.Width : selection.Width, outside ? crop.Height : selection.Height);
         using (var graphics = Graphics.FromImage(patch))
         {
             graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -99,20 +116,42 @@ internal static class ObjectRemovalFilter
             graphics.DrawImage(tile, new Rectangle(Point.Empty, patch.Size), target.X, target.Y, target.Width, target.Height, GraphicsUnit.Pixel, edges);
         }
         GC.KeepAlive(pixels);
-        BlendEdges(crop, selection, patch);
+        if (outside)
+        {
+            using (var graphics = Graphics.FromImage(patch))
+            {
+                graphics.CompositingMode = CompositingMode.SourceCopy;
+                graphics.DrawImage(crop, selection, selection, GraphicsUnit.Pixel);
+            }
+            // Only the four straight seams touch original pixels. Leave generated corners intact.
+            int l = selection.Left, t = selection.Top, r = selection.Right, b = selection.Bottom;
+            BlendStrip(new Rectangle(0, t, l, selection.Height));
+            BlendStrip(new Rectangle(r, t, crop.Width - r, selection.Height));
+            BlendStrip(new Rectangle(l, 0, selection.Width, t));
+            BlendStrip(new Rectangle(l, b, selection.Width, crop.Height - b));
+
+            void BlendStrip(Rectangle strip)
+            {
+                if (strip.Width > 0 && strip.Height > 0)
+                    BlendEdges(crop, strip, patch, selection);
+            }
+        }
+        else BlendEdges(crop, selection, patch);
         return patch;
     }
 
     // Fade the color difference across the seam into the generated texture.
     // Sample only outside the selection so a tight rectangle cannot ghost the object.
-    internal static void BlendEdges(Bitmap crop, Rectangle selection, Bitmap patch)
+    internal static void BlendEdges(Bitmap crop, Rectangle selection, Bitmap patch, Rectangle? retained = null)
     {
-        int w = patch.Width, h = patch.Height;
+        var context = retained ?? new Rectangle(Point.Empty, crop.Size);
+        var origin = retained.HasValue ? selection.Location : Point.Empty;
+        int w = selection.Width, h = selection.Height;
         int band = Math.Clamp(Math.Min(w, h) / 10, 3, 16);
-        var left = selection.Left > 0 ? Edge(0, 0, -1, 0, h) : null;
-        var right = selection.Right < crop.Width ? Edge(w - 1, 0, 1, 0, h) : null;
-        var top = selection.Top > 0 ? Edge(0, 0, 0, -1, w) : null;
-        var bottom = selection.Bottom < crop.Height ? Edge(0, h - 1, 0, 1, w) : null;
+        var left = selection.Left > context.Left ? Edge(0, 0, -1, 0, h) : null;
+        var right = selection.Right < context.Right ? Edge(w - 1, 0, 1, 0, h) : null;
+        var top = selection.Top > context.Top ? Edge(0, 0, 0, -1, w) : null;
+        var bottom = selection.Bottom < context.Bottom ? Edge(0, h - 1, 0, 1, w) : null;
 
         for (int y = 0; y < h; y++)
         {
@@ -127,9 +166,9 @@ internal static class ObjectRemovalFilter
                 Add(top, x, y);
                 Add(bottom, x, h - 1 - y);
                 if (weight == 0) continue;
-                var color = patch.GetPixel(x, y);
+                var color = patch.GetPixel(origin.X + x, origin.Y + y);
                 var rgb = Rgb(color) + correction / Math.Max(1, weight);
-                patch.SetPixel(x, y, Color.FromArgb(color.A, Byte(rgb.X), Byte(rgb.Y), Byte(rgb.Z)));
+                patch.SetPixel(origin.X + x, origin.Y + y, Color.FromArgb(color.A, Byte(rgb.X), Byte(rgb.Y), Byte(rgb.Z)));
 
                 void Add(Vector3[]? sums, int index, int depth)
                 {
@@ -153,7 +192,7 @@ internal static class ObjectRemovalFilter
             {
                 int px = x + (dx == 0 ? i : 0), py = y + (dy == 0 ? i : 0);
                 var outside = crop.GetPixel(selection.X + px + dx, selection.Y + py + dy);
-                sums[i + 1] = sums[i] + (Rgb(outside) - Rgb(patch.GetPixel(px, py))) * (outside.A / 255f);
+                sums[i + 1] = sums[i] + (Rgb(outside) - Rgb(patch.GetPixel(origin.X + px, origin.Y + py))) * (outside.A / 255f);
             }
             return sums;
         }

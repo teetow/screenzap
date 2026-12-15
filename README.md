@@ -18,6 +18,8 @@ Double-click the tray icon (or choose **Edit Clipboard Image**) to open the WinU
 
 Drag the divider above History to resize the drawer. **Use as clipboard** copies the selected image and moves it to the front; the same action is available by right-clicking a thumbnail. The document stays editable. History images and emoji can be dragged onto the canvas. Resize, perspective correction, free rotation, OCR censoring, background replacement, color correction, text optimization and De-JPEG use the existing editing algorithms. The View controls below the history provide zoom, Fit, 100% and transparency.
 
+With **Select/Move**, drag an outer canvas grip outward to extend that edge. With no selection, Screenzap fills the new area locally using LaMa. To use a pattern, select a sample on the base image before dragging. For staggered brickwork, select a wide strip across a horizontal joint, with half a row on either side and at least two bricks across. Screenzap measures the stagger and row spacing to complete alternating rows. Other selections repeat as drawn. **Expand Canvas** (`Ctrl+Shift+E`) applies the same rule to 8 pixels on all four sides. Drag inward to crop.
+
 To remove a logo or person, use Select/Move to drag a rectangle around it, including any shadow. Press **Shift+Backspace** or choose **Remove object** in the Selection panel or Image menu. Screenzap fills the entire rectangle on the base image locally. Leave some background outside the selection for context. Undo restores the original pixels and selection.
 
 ### Modifier keys

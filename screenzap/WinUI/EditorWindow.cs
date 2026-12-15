@@ -109,6 +109,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         editor.CanvasFocusRequested = () => canvas.Focus(FocusState.Programmatic);
         editor.TryPasteClipboardGif = TryOpenClipboardGif;
         editor.SurfaceInvalidated += InvalidateCanvas;
+        editor.RunCanvasFill = RunCanvasFillDialog;
         editor.SurfaceNotification = (title, message) => { notification = $"{title}: {message}"; notificationUntil = DateTime.UtcNow.AddSeconds(15); RefreshState(); };
         InitializeNativeDrop();
         var importShortcut = new KeyboardAccelerator { Key = VirtualKey.O, Modifiers = VirtualKeyModifiers.Control };

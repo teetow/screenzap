@@ -12,7 +12,7 @@ namespace screenzap.Components.Shared
             { EditorCommandId.SaveAs, new EditorCommandDescriptor { Id = EditorCommandId.SaveAs, Label = "Save As", ToolTip = "Save As", Shortcut = Keys.Control | Keys.Shift | Keys.S } },
             { EditorCommandId.Copy, new EditorCommandDescriptor { Id = EditorCommandId.Copy, Label = "Copy", ToolTip = "Copy to Clipboard", Shortcut = Keys.Control | Keys.C } },
             { EditorCommandId.Reload, new EditorCommandDescriptor { Id = EditorCommandId.Reload, Label = "Reload", ToolTip = "Reload from Clipboard", Shortcut = Keys.Control | Keys.R } },
-            { EditorCommandId.ExpandCanvas, new EditorCommandDescriptor { Id = EditorCommandId.ExpandCanvas, Label = "Expand Canvas", ToolTip = "Expand canvas by 8px with edge padding", Shortcut = Keys.Control | Keys.Shift | Keys.E } },
+            { EditorCommandId.ExpandCanvas, new EditorCommandDescriptor { Id = EditorCommandId.ExpandCanvas, Label = "Expand Canvas", ToolTip = "Extend each side by 8 px using the selection as a repeating pattern or AI when nothing is selected", Shortcut = Keys.Control | Keys.Shift | Keys.E } },
             { EditorCommandId.Undo, new EditorCommandDescriptor { Id = EditorCommandId.Undo, Label = "Undo", ToolTip = "Undo", Shortcut = Keys.Control | Keys.Z } },
             { EditorCommandId.Redo, new EditorCommandDescriptor { Id = EditorCommandId.Redo, Label = "Redo", ToolTip = "Redo", Shortcut = Keys.Control | Keys.Shift | Keys.Z } },
             { EditorCommandId.Find, new EditorCommandDescriptor { Id = EditorCommandId.Find, Label = "Find", ToolTip = "Find", Shortcut = Keys.Control | Keys.F } },
