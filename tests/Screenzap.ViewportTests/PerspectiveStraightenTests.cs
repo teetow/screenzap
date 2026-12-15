@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Windows.Forms;
@@ -18,6 +19,66 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
+        public void ClickLeavesNoDotAndMiddleDragPansWithoutMovingCorners()
+        {
+            StaTest.Run(() =>
+            {
+                using var editor = EditorFixture.WithCanvas(400, 300, viewportSize: new Size(200, 150));
+                editor.TestSetZoom(2m);
+                editor.ActivateStraightenTool();
+                var start = new Point(180, 130);
+                Drag(editor, start, start);
+                Assert.Null(editor.TestStraightenCorners);
+                Drag(editor, start, new Point(220, 170));
+                var corners = editor.TestStraightenCorners;
+                Drag(editor, new Point(200, 150), new Point(200, 150));
+                Assert.Equal(corners, editor.TestStraightenCorners);
+                var before = editor.TestImagePixelToClient(start);
+                editor.SurfacePointer(0, before, MouseButtons.Middle);
+                var end = new Point(before.X + 20, before.Y - 15);
+                editor.SurfacePointer(1, end, MouseButtons.Middle);
+                editor.SurfacePointer(2, end, MouseButtons.Middle);
+                Assert.Equal(end, editor.TestImagePixelToClient(start));
+                Assert.Equal(corners, editor.TestStraightenCorners);
+            });
+        }
+
+        [Fact]
+        public void DraggingPastAnotherCornerReassignsTheOutlineByScreenPosition()
+        {
+            StaTest.Run(() =>
+            {
+                using var editor = EditorFixture.WithCanvas(200, 160);
+                editor.ActivateStraightenTool();
+                Drag(editor, new Point(40, 40), new Point(120, 110));
+                Drag(editor, new Point(40, 40), new Point(170, 15));
+                Assert.Equal(new[] { new Point(120, 40), new Point(170, 15), new Point(120, 110), new Point(40, 110) },
+                    editor.TestStraightenCorners);
+                Assert.True(editor.TestStraightenApplyEnabled);
+            });
+        }
+
+        [Fact]
+        public void PerspectiveKeepsFullImageUnlessCropIsChecked()
+        {
+            StaTest.Run(() =>
+            {
+                using var editor = EditorFixture.WithCanvas(160, 120, g => g.FillRectangle(Brushes.Red, 0, 0, 8, 8));
+                editor.SetSelectionForDiagnostics(new Rectangle(25, 20, 100, 70));
+                editor.ActivateStraightenTool();
+                editor.TestFireKeyDown(Keys.Enter);
+                using var after = editor.CloneBaseBitmapForTests()!;
+                Assert.Equal(new Size(160, 120), after.Size);
+                Assert.Equal(Color.Red.ToArgb(), after.GetPixel(0, 0).ToArgb());
+                editor.ActivateStraightenTool();
+                editor.CropPerspective = true;
+                editor.DeactivateStraightenTool(false);
+                editor.ActivateStraightenTool();
+                Assert.False(editor.CropPerspective);
+            });
+        }
+
+        [Fact]
         public void RectangleDrag_ReverseDirection_CreatesOrderedCorners_AndCornerDragAdjustsOnlyOne()
         {
             StaTest.Run(() =>
@@ -34,7 +95,7 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
-        public void CrossedCorners_AndEmptySelection_CannotApplyWithEnter()
+        public void ConcaveCorners_AndEmptySelection_CannotApplyWithEnter()
         {
             StaTest.Run(() =>
             {
@@ -45,7 +106,7 @@ namespace Screenzap.ViewportTests
                 Assert.False(editor.TestStraightenApplyEnabled);
 
                 Drag(editor, new Point(20, 20), new Point(130, 100));
-                Drag(editor, new Point(20, 20), new Point(140, 110));
+                Drag(editor, new Point(20, 20), new Point(90, 75));
                 Assert.False(editor.TestStraightenApplyEnabled);
                 editor.TestFireKeyDown(Keys.Enter);
                 Assert.True(editor.TestIsStraightenToolActive);
@@ -75,6 +136,7 @@ namespace Screenzap.ViewportTests
 
                 editor.ActivateStraightenTool();
                 Assert.True(editor.TestStraightenApplyEnabled);
+                editor.CropPerspective = true;
                 editor.TestFireKeyDown(Keys.Enter);
                 Assert.False(editor.TestIsStraightenToolActive);
                 Assert.Equal(new Size(110, 80), editor.ViewportDiagnostics.ImagePixelSize);
@@ -119,6 +181,27 @@ namespace Screenzap.ViewportTests
         }
 
         [Fact]
+        public void UncroppedWarpKeepsMarkersOutsideSkewedOutlineAndAddsTransparentMargins()
+        {
+            using var source = new Bitmap(160, 120, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(source))
+            {
+                g.Clear(Color.White);
+                g.FillRectangle(Brushes.Red, 0, 0, 8, 8);
+                g.FillRectangle(Brushes.Lime, 152, 0, 8, 8);
+                g.FillRectangle(Brushes.Blue, 152, 112, 8, 8);
+                g.FillRectangle(Brushes.Yellow, 0, 112, 8, 8);
+            }
+            var corners = new[] { new Point(25, 15), new Point(120, 25), new Point(140, 100), new Point(10, 90) };
+            using var result = ImageStraightener.CorrectPerspective(source, corners, crop: false);
+            var markers = new HashSet<int> { Color.Red.ToArgb(), Color.Lime.ToArgb(), Color.Blue.ToArgb(), Color.Yellow.ToArgb(), 0 };
+            for (int y = 0; y < result.Height; y++)
+            for (int x = 0; x < result.Width; x++)
+                markers.Remove(result.GetPixel(x, y).ToArgb());
+            Assert.Empty(markers);
+        }
+
+        [Fact]
         public void PerspectiveWarp_MapsAllFourSkewedCornersToOutputCorners()
         {
             StaTest.Run(() =>
@@ -135,7 +218,7 @@ namespace Screenzap.ViewportTests
                         graphics.FillRectangle(brush, corners[i].X - 3, corners[i].Y - 3, 7, 7);
                     }
                 }
-                using var result = ImageStraightener.CorrectPerspective(source, corners);
+                using var result = ImageStraightener.CorrectPerspective(source, corners, crop: true);
                 Assert.Equal(colors[0].ToArgb(), result.GetPixel(0, 0).ToArgb());
                 Assert.Equal(colors[1].ToArgb(), result.GetPixel(result.Width - 1, 0).ToArgb());
                 Assert.Equal(colors[2].ToArgb(), result.GetPixel(result.Width - 1, result.Height - 1).ToArgb());
@@ -155,7 +238,7 @@ namespace Screenzap.ViewportTests
                 for (int x = 0; x < source.Width; x++)
                     source.SetPixel(x, y, Color.FromArgb(80 + x, x * 3, y * 4, 30));
                 using var result = ImageStraightener.CorrectPerspective(source,
-                    new[] { new Point(10, 5), new Point(49, 5), new Point(49, 34), new Point(10, 34) });
+                    new[] { new Point(10, 5), new Point(49, 5), new Point(49, 34), new Point(10, 34) }, crop: true);
                 Assert.Equal(new Size(40, 30), result.Size);
                 for (int y = 0; y < result.Height; y++)
                 for (int x = 0; x < result.Width; x++)
@@ -170,11 +253,11 @@ namespace Screenzap.ViewportTests
             {
                 using var source = new Bitmap(40, 40);
                 Assert.Throws<ArgumentException>(() => ImageStraightener.CorrectPerspective(source,
-                    new[] { new Point(0, 0), new Point(30, 30), new Point(30, 0), new Point(0, 30) }));
+                    new[] { new Point(0, 0), new Point(30, 30), new Point(30, 0), new Point(0, 30) }, crop: true));
                 Assert.Throws<ArgumentException>(() => ImageStraightener.CorrectPerspective(source,
-                    new[] { new Point(0, 0), new Point(30, 0), new Point(30, 0), new Point(0, 0) }));
+                    new[] { new Point(0, 0), new Point(30, 0), new Point(30, 0), new Point(0, 0) }, crop: true));
                 Assert.Throws<ArgumentOutOfRangeException>(() => ImageStraightener.CorrectPerspective(source,
-                    new[] { new Point(-1, 0), new Point(30, 0), new Point(30, 30), new Point(-1, 30) }));
+                    new[] { new Point(-1, 0), new Point(30, 0), new Point(30, 30), new Point(-1, 30) }, crop: true));
             });
         }
     }

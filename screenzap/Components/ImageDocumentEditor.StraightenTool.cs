@@ -10,6 +10,7 @@ namespace screenzap
         // Clockwise in image coordinates: top-left, top-right, bottom-right, bottom-left.
         private Point[]? straightenCorners;
         private Point straightenDragOrigin;
+        internal bool CropPerspective { get; set; }
         private int straightenDragCorner = -1;
         private bool isStraightenDragging;
         internal bool ActivateStraightenTool()
@@ -27,6 +28,7 @@ namespace screenzap
             }
 
             isStraightenToolActive = true;
+            CropPerspective = false;
             straightenCorners = null;
             straightenDragCorner = -1;
             isStraightenDragging = false;
@@ -56,7 +58,12 @@ namespace screenzap
                     return;
                 }
 
-                ApplyStraightenPerspective();
+                try { ApplyStraightenPerspective(); }
+                catch (InvalidOperationException ex)
+                {
+                    NotifySurface(ex.Message, "Perspective");
+                    return;
+                }
             }
 
             isStraightenToolActive = false;
@@ -77,7 +84,7 @@ namespace screenzap
             // Perspective changes cannot be represented by the affine layer/annotation frames.
             // Warp the visible composite, keeping the editable originals in the same undo step.
             using var composite = BuildCompositeImage();
-            using var corrected = lib.ImageStraightener.CorrectPerspective(composite, straightenCorners);
+            using var corrected = lib.ImageStraightener.CorrectPerspective(composite, straightenCorners, CropPerspective);
             CopyImageResolution(viewport.Image, corrected);
             var before = new Bitmap(viewport.Image);
             var after = new Bitmap(corrected);
@@ -142,31 +149,55 @@ namespace screenzap
         private void BeginStraightenDrag(Point clientPoint)
         {
             straightenDragCorner = HitTestStraightenCorner(clientPoint);
-            straightenDragOrigin = ClampStraightenPoint(clientPoint);
-            if (straightenDragCorner < 0)
-            {
-                SetStraightenRectangle(straightenDragOrigin, straightenDragOrigin);
-            }
-
+            straightenDragOrigin = clientPoint;
             isStraightenDragging = true;
-            viewport.Invalidate();
         }
 
         private void UpdateStraightenDrag(Point clientPoint)
         {
-            if (!isStraightenDragging)
-                return;
             var point = ClampStraightenPoint(clientPoint);
             if (straightenDragCorner >= 0)
             {
+                if (clientPoint == straightenDragOrigin) return;
                 straightenCorners![straightenDragCorner] = point;
+                // Keep tracking the same handle when it crosses another edge.
+                OrderStraightenCorners();
+                straightenDragCorner = Array.IndexOf(straightenCorners, point);
             }
             else
             {
-                SetStraightenRectangle(straightenDragOrigin, point);
+                var start = ClampStraightenPoint(straightenDragOrigin);
+                if (Math.Abs(clientPoint.X - straightenDragOrigin.X) < 4 ||
+                    Math.Abs(clientPoint.Y - straightenDragOrigin.Y) < 4 ||
+                    start.X == point.X || start.Y == point.Y) return;
+                SetStraightenRectangle(start, point);
             }
-
             viewport.Invalidate();
+        }
+
+        private void OrderStraightenCorners()
+        {
+            var points = straightenCorners!;
+            double x = points.Average(p => p.X), y = points.Average(p => p.Y);
+            var ring = points.OrderBy(p => Math.Atan2(p.Y - y, p.X - x)).ToArray();
+            // Of the four clockwise assignments, choose the one whose top and
+            // bottom edges run most to the right and whose sides run most down.
+            int first = 0, best = int.MinValue;
+            for (int i = 0; i < 4; i++)
+            {
+                var a = ring[i];
+                var b = ring[(i + 1) % 4];
+                var c = ring[(i + 2) % 4];
+                var d = ring[(i + 3) % 4];
+                int score = b.X - a.X + c.X - d.X + d.Y - a.Y + c.Y - b.Y;
+                if (score > best)
+                {
+                    first = i;
+                    best = score;
+                }
+            }
+            for (int i = 0; i < 4; i++)
+                points[i] = ring[(first + i) % 4];
         }
 
         private void EndStraightenDrag(Point clientPoint)

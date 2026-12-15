@@ -306,10 +306,10 @@ namespace screenzap.lib
         }
 
         /// <summary>
-        /// Crops and maps user-positioned corners (TL, TR, BR, BL) to a rectangle.
+        /// Maps user-positioned corners (TL, TR, BR, BL) to a rectangle.
         /// Coordinates are pixel centers; adding one keeps an axis-aligned crop pixel-exact.
         /// </summary>
-        internal static Bitmap CorrectPerspective(Bitmap input, System.Collections.Generic.IReadOnlyList<System.Drawing.Point> corners)
+        internal static Bitmap CorrectPerspective(Bitmap input, System.Collections.Generic.IReadOnlyList<System.Drawing.Point> corners, bool crop)
         {
             if (!IsValidPerspectiveQuad(corners))
                 throw new ArgumentException("Expected four clockwise convex corners.", nameof(corners));
@@ -324,12 +324,57 @@ namespace screenzap.lib
                 new Point2f(0, 0), new Point2f(width - 1, 0),
                 new Point2f(width - 1, height - 1), new Point2f(0, height - 1)
             };
-            using var source = BitmapConverter.ToMat(input);
             using var transform = Cv2.GetPerspectiveTransform(sourcePoints, destinationPoints);
+            if (!crop)
+            {
+                FitPerspectiveCanvas(transform, input.Size, out width, out height);
+            }
+            using var source = BitmapConverter.ToMat(input);
             using var result = new Mat();
             Cv2.WarpPerspective(source, result, transform, new OpenCvSharp.Size(width, height),
                 InterpolationFlags.Linear, BorderTypes.Constant, Scalar.All(0));
             return BitmapConverter.ToBitmap(result);
+        }
+
+        private static void FitPerspectiveCanvas(Mat transform, System.Drawing.Size size, out int width, out int height)
+        {
+            double left = double.PositiveInfinity, top = double.PositiveInfinity;
+            double right = double.NegativeInfinity, bottom = double.NegativeInfinity;
+            foreach (int x in new[] { 0, size.Width - 1 })
+            foreach (int y in new[] { 0, size.Height - 1 })
+            {
+                // A zero crossing of the homogeneous denominator puts the
+                // perspective horizon inside the image. No finite canvas fits it.
+                double w = Project(2, x, y);
+                if (w <= 0) throw TooLarge();
+                double px = Project(0, x, y) / w, py = Project(1, x, y) / w;
+                left = Math.Min(left, px);
+                top = Math.Min(top, py);
+                right = Math.Max(right, px);
+                bottom = Math.Max(bottom, py);
+            }
+
+            // Ignore floating point noise at integral pixel centers.
+            double columns = Math.Ceiling(right - left - 1e-7) + 1;
+            double rows = Math.Ceiling(bottom - top - 1e-7) + 1;
+            if (!(columns > 0 && rows > 0 && columns < 32767 && rows < 32767 && columns * rows <= 48_000_000))
+                throw TooLarge();
+            width = (int)columns;
+            height = (int)rows;
+            // Translate after the perspective divide by subtracting a multiple
+            // of the denominator row from each numerator.
+            for (int i = 0; i < 3; i++)
+            {
+                double w = transform.At<double>(2, i);
+                transform.Set(0, i, transform.At<double>(0, i) - left * w);
+                transform.Set(1, i, transform.At<double>(1, i) - top * w);
+            }
+
+            double Project(int row, int x, int y) =>
+                transform.At<double>(row, 0) * x + transform.At<double>(row, 1) * y + transform.At<double>(row, 2);
+
+            static InvalidOperationException TooLarge() =>
+                new("The full corrected image would be too large. Adjust the corners or enable Crop to outline.");
         }
 
         /// <summary>

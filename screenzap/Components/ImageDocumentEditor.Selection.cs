@@ -686,6 +686,14 @@ namespace screenzap
             // Every left press decides afresh whether it grabbed a marquee grip.
             if (e.Button == MouseButtons.Left)
                 rzMode = ResizeMode.None;
+            if (e.Button == MouseButtons.Middle)
+            {
+                isPanning = true;
+                MouseInPixel = e.Location;
+                Cursor = EditorCursor.SizeAll;
+                return;
+            }
+
             if (isStraightenToolActive)
             {
                 if (e.Button == MouseButtons.Left)
@@ -785,12 +793,6 @@ namespace screenzap
                     isDrawingRubberBand = true;
                 }
             }
-            else if (e.Button == MouseButtons.Middle)
-            {
-                isPanning = true;
-                MouseInPixel = e.Location;
-                Cursor = EditorCursor.SizeAll;
-            }
         }
 
         private void DeselectContentOnEmptyCanvas()
@@ -819,6 +821,14 @@ namespace screenzap
             if (IsResizingCanvas)
             {
                 UpdateCanvasResize(e.Location);
+                return;
+            }
+
+            if (e.Button == MouseButtons.Middle && isPanning)
+            {
+                var ofsPoint = e.Location.Subtract(MouseInPixel);
+                viewport.PanBy(new Size(ofsPoint));
+                MouseInPixel = e.Location;
                 return;
             }
 
@@ -980,12 +990,6 @@ namespace screenzap
                     viewport.Invalidate();
                 }
             }
-            else if (e.Button == MouseButtons.Middle && isPanning)
-            {
-                var ofsPoint = e.Location.Subtract(MouseInPixel);
-                viewport.PanBy(new Size(ofsPoint));
-                MouseInPixel = e.Location;
-            }
             else
             {
                 var hoverResizeMode = GetResizeMode(e.Location);
@@ -1009,6 +1013,13 @@ namespace screenzap
             if (e.Button == MouseButtons.Left && IsResizingCanvas)
             {
                 EndCanvasResize(e.Location);
+                return;
+            }
+
+            if (e.Button == MouseButtons.Middle)
+            {
+                isPanning = false;
+                Cursor = isStraightenToolActive ? EditorCursor.Cross : EditorCursor.Default;
                 return;
             }
 
@@ -1082,10 +1093,6 @@ namespace screenzap
                 // The grip a press picked belongs to that press only. Left set, a later left
                 // drag whose press was claimed by something else replayed this marquee move.
                 rzMode = ResizeMode.None;
-            }
-            else if (e.Button == MouseButtons.Middle)
-            {
-                isPanning = false;
             }
         }
 

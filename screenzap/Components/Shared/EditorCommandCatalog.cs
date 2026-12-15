@@ -32,7 +32,7 @@ namespace screenzap.Components.Shared
             { EditorCommandId.RotateRight, new EditorCommandDescriptor { Id = EditorCommandId.RotateRight, Label = "Rotate 90° Right", ToolTip = "Rotate 90° clockwise" } },
             { EditorCommandId.FlipHorizontal, new EditorCommandDescriptor { Id = EditorCommandId.FlipHorizontal, Label = "Flip Horizontal", ToolTip = "Flip horizontally" } },
             { EditorCommandId.FlipVertical, new EditorCommandDescriptor { Id = EditorCommandId.FlipVertical, Label = "Flip Vertical", ToolTip = "Flip vertically" } },
-            { EditorCommandId.StraightenTool, new EditorCommandDescriptor { Id = EditorCommandId.StraightenTool, Label = "Perspective", ToolTip = "Adjust four corners to crop and correct perspective", Shortcut = Keys.Control | Keys.L } },
+            { EditorCommandId.StraightenTool, new EditorCommandDescriptor { Id = EditorCommandId.StraightenTool, Label = "Perspective", ToolTip = "Drag a rectangle and adjust its corners to correct perspective", Shortcut = Keys.Control | Keys.L } },
             { EditorCommandId.FreeRotateTool, new EditorCommandDescriptor { Id = EditorCommandId.FreeRotateTool, Label = "Free Rotate", ToolTip = "Drag anywhere on the canvas to rotate the image or selection. Hold Shift to snap to 15°." } },
             { EditorCommandId.DeJpeg, new EditorCommandDescriptor { Id = EditorCommandId.DeJpeg, Label = "De-JPEG", ToolTip = "Remove JPEG artifacts" } },
             { EditorCommandId.RemoveObject, new EditorCommandDescriptor { Id = EditorCommandId.RemoveObject, Label = "Remove object", ToolTip = "Fill the selected rectangle using the surrounding image", Shortcut = Keys.Shift | Keys.Back } },

@@ -35,11 +35,11 @@
 
 ## Perspective
 
-1. Open an image of a skewed rectangular object, click **Straighten** or press `Ctrl+L`, and drag a rectangle around it. If a pixel selection already exists, it supplies the initial rectangle.
-2. Drag each yellow corner onto the object's corresponding corner. Confirm the outline and grid follow the handles, including while zoomed in.
-3. Click **Apply** or press `Enter`. Confirm the outlined area becomes a rectangular image and the surrounding content is cropped away.
-4. Include text, shapes, and a pasted image layer before applying. Confirm they warp with the image; `Ctrl+Z` restores the original canvas, selection, and editable objects, and `Ctrl+Shift+Z` reapplies the result.
-5. Cross two corners or collapse an edge. Confirm the outline turns red, Apply is disabled, and Enter keeps the tool open without changing the image.
+1. Open a skewed photo and choose **Perspective** or press `Ctrl+L`. An existing pixel selection supplies the initial outline. A click alone leaves the outline unchanged.
+2. Drag a rectangle around the object. Move a handle past another corner and confirm the grid follows the final screen positions. Middle-drag while zoomed in and confirm the handles stay attached to the image.
+3. Press `Enter`. Confirm the object is upright and the surrounding image is preserved. Undo, repeat with **Crop to outline** checked, and confirm only the marked area remains.
+4. Include text, shapes, and a pasted layer. Check that they warp with the image and that `Ctrl+Z` restores the selection and editable objects. Verify `Ctrl+Shift+Z` reapplies the result.
+5. Collapse an edge or move one handle inside the triangle formed by the other three. Confirm the outline turns red, Apply is disabled, and Enter keeps the tool open without changing the image.
 6. Press `Escape` or click **Cancel** after adjusting corners. Confirm the original image and selection remain unchanged.
 
 ## Replace with Background

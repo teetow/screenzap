@@ -143,6 +143,11 @@ internal sealed partial class EditorWindow
                 ColorField("Outline color", editor.SurfaceOutlineColor, "OutlineColor");
                 break;
             case "Straighten":
+                inspector.Children.Add(new TextBlock { Text = "Drag a rectangle, then adjust the four corners. Middle-drag to pan.", TextWrapping = TextWrapping.Wrap, Opacity = .8 });
+                var crop = new CheckBox { Content = "Crop to outline", IsChecked = editor.CropPerspective };
+                crop.Checked += (_, _) => editor.CropPerspective = true;
+                crop.Unchecked += (_, _) => editor.CropPerspective = false;
+                inspector.Children.Add(crop);
                 ToolApplyButtons(); break;
             case "FreeRotate":
                 Number("Angle (°)", editor.SurfaceAngleValue, -180, 180, editor.SurfaceAngle);
