@@ -226,6 +226,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
     }
     private void Execute(EditorCommandId command)
     {
+        if (command == EditorCommandId.ExpandCanvas) editor.SurfaceModifiers(KeyData(VirtualKey.None));
         ExecuteNativeCommand(command);
         inspectorKey = "";
         RefreshState();

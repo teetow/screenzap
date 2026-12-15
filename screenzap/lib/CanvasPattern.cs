@@ -6,10 +6,7 @@ namespace screenzap.lib;
 
 internal static class CanvasPattern
 {
-    // A band across a joint contains the bottom of one course and the top of
-    // the next. Reflect at each course midpoint to complete the sampled
-    // joints without cutting them where the photographed rows drift sideways.
-    internal static Bitmap CreateTile(Bitmap source, Rectangle sample, out Point origin)
+    internal static Bitmap CreateTile(Bitmap source, Rectangle sample, Rectangle bounds, out Point origin)
     {
         origin = sample.Location;
         int shift = FindStagger(source, sample);
@@ -18,27 +15,82 @@ internal static class CanvasPattern
 
         int pitch = FindRowPitch(source, sample);
         int period = 2 * shift;
-        // Keep whole repeats away from partial motifs at the ends.
-        int width = (sample.Width / period - 1) * period;
+        // Keep the original columns when the sample already spans the fill.
+        int width = sample.Left <= bounds.Left && sample.Right >= bounds.Right
+            ? sample.Width : (sample.Width / period - 1) * period;
         int joint = FindJoint(source, sample);
-        int half = Math.Min(joint - sample.Top, sample.Bottom - joint);
-        origin = new Point(sample.X + (sample.Width - width) / 2, joint - pitch / 2);
+        bool complete = sample.Height >= 2 * pitch;
+        int half = complete ? pitch : Math.Min(pitch, sample.Height) / 2;
+        int center = Math.Clamp(joint, sample.Top + half, sample.Bottom - half);
+        origin = new Point(sample.X + (sample.Width - width) / 2, center - (complete ? pitch : pitch / 2));
         var tile = new Bitmap(width, pitch * 2);
-        using var graphics = Graphics.FromImage(tile);
+        using (var graphics = Graphics.FromImage(tile))
+        {
+            DrawRows(graphics, source, new Rectangle(origin.X, center - half, width, half * 2), pitch, complete);
+        }
+        if (tile.Height <= source.Height && (bounds.Top < 0 || bounds.Bottom > source.Height))
+        {
+            int edge = bounds.Top < 0 ? 0 : source.Height - tile.Height;
+            origin.Y += MatchEdge(source, tile, origin, edge, shift);
+        }
+        return tile;
+    }
+
+    private static void DrawRows(Graphics graphics, Bitmap source, Rectangle sample, int pitch, bool complete)
+    {
         graphics.CompositingMode = CompositingMode.SourceCopy;
         graphics.PixelOffsetMode = PixelOffsetMode.Half;
         graphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
-        using var band = source.Clone(new Rectangle(origin.X, joint - half, width, half * 2), PixelFormat.Format32bppArgb);
+        using var band = source.Clone(sample, PixelFormat.Format32bppArgb);
         using var edges = new ImageAttributes();
         edges.SetWrapMode(WrapMode.TileFlipXY);
         DrawBand();
+        // A complete pair already contains both phases. Only a narrow
+        // strip across the joint needs its two half-rows reflected.
+        if (complete) return;
         graphics.TranslateTransform(0, pitch * 2);
         graphics.ScaleTransform(1, -1);
         DrawBand();
-        return tile;
 
-        void DrawBand() => graphics.DrawImage(band, new Rectangle(0, 0, width, pitch),
-            0, 0, width, band.Height, GraphicsUnit.Pixel, edges);
+        void DrawBand() => graphics.DrawImage(band, new Rectangle(0, 0, band.Width, complete ? pitch * 2 : pitch),
+            0, 0, band.Width, band.Height, GraphicsUnit.Pixel, edges);
+    }
+
+    // Compare the two-row texture with visible columns at the destination.
+    // Including vertical joints disambiguates offsets one course apart.
+    private static int MatchEdge(Bitmap source, Bitmap tile, Point origin, int edge, int shift)
+    {
+        int n = Math.Min(192, tile.Height);
+        int strip = Math.Min(shift, tile.Width / 2);
+        const int columns = 32;
+        var reference = new double[n * columns];
+        var pattern = new double[n * columns * 2];
+        for (int i = 0; i < n; i++)
+        {
+            int y = i * tile.Height / n;
+            int ty = ((edge + y - origin.Y) % tile.Height + tile.Height) % tile.Height;
+            for (int j = 0; j < columns; j++)
+            {
+                int x = j / 2 * strip / (columns / 2);
+                if (j % 2 == 1) x = tile.Width - 1 - x;
+                int index = i * columns + j;
+                reference[index] = Luma(source.GetPixel(origin.X + x, edge + y));
+                pattern[index] = pattern[index + reference.Length] = Luma(tile.GetPixel(x, ty));
+            }
+        }
+
+        double best = .35;
+        int offset = 0;
+        for (int i = 0; i < n; i++)
+        {
+            double score = Correlation(reference, pattern, i * columns, reference.Length);
+            if (score > best)
+            {
+                best = score;
+                offset = (int)Math.Round((i > n / 2 ? n - i : -i) * tile.Height / (double)n);
+            }
+        }
+        return offset;
     }
 
     private static int FindJoint(Bitmap image, Rectangle sample)
@@ -52,7 +104,8 @@ internal static class CanvasPattern
                 sum += Luma(image.GetPixel(x, y));
             return sum;
         }
-        double baseline = (Row(sample.Top) + Row(sample.Bottom - 1)) / 2;
+        int inset = sample.Height / 6;
+        double baseline = (Row(sample.Top + inset) + Row(sample.Bottom - 1 - inset)) / 2;
         double weight = 0, center = 0;
         for (int y = sample.Top + sample.Height / 4; y < sample.Bottom - sample.Height / 4; y += step)
         {
@@ -116,25 +169,25 @@ internal static class CanvasPattern
                 rows[i] += Luma(image.GetPixel(sample.Left + j, y)) + Luma(image.GetPixel(sample.Right - 1 - j, y));
         }
 
-        int pitch = sample.Height;
-        double best = .45;
-        for (int k = Math.Max(2, sample.Height * 2 / (3 * step)); k <= Math.Min(rows.Length / 2, sample.Height * 3 / (2 * step)); k++)
-        {
-            double score = Correlation(rows, rows, k);
-            if (score > best)
-            {
-                pitch = k * step;
-                best = score;
-            }
-        }
-        return pitch;
+        // A two-course sample has peaks at both the row and pair periods.
+        // Prefer the first strong peak so the pair is not duplicated backwards.
+        int min = Math.Max(2, sample.Height * 2 / (5 * step));
+        int max = Math.Min(rows.Length / 2, sample.Height * 3 / (2 * step));
+        var scores = new double[max + 2];
+        for (int k = min; k <= max; k++)
+            scores[k] = Correlation(rows, rows, k);
+        double threshold = Math.Max(.45, scores.Max() * .85);
+        for (int k = min; k <= max; k++)
+            if (scores[k] >= threshold && scores[k] >= scores[k - 1] && scores[k] >= scores[k + 1])
+                return k * step;
+        return sample.Height;
     }
 
     private static double Luma(Color c) => .299 * c.R + .587 * c.G + .114 * c.B;
 
-    private static double Correlation(double[] a, double[] b, int lag)
+    private static double Correlation(double[] a, double[] b, int lag, int? count = null)
     {
-        int n = a.Length - lag;
+        int n = count ?? (a.Length - lag);
         double x = 0, y = 0, xx = 0, yy = 0, xy = 0;
         for (int i = 0; i < n; i++)
         {

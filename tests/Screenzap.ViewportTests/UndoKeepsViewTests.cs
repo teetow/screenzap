@@ -54,7 +54,6 @@ namespace Screenzap.ViewportTests
             {
                 using var editor = PannedAndZoomed();
                 var presenter = (IClipboardDocumentPresenter)editor;
-                editor.RunCanvasFill = fill => fill(default).GetAwaiter().GetResult();
                 Assert.True(presenter.TryExecute(EditorCommandId.ExpandCanvas));
 
                 // Pan away from wherever the forward op left the camera, so a recentre shows.

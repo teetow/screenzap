@@ -1347,7 +1347,7 @@ namespace screenzap
             }
             else if (e.KeyCode == Keys.E && e.Modifiers == (Keys.Control | Keys.Shift))
             {
-                if (ExecuteExpandCanvas())
+                if (ExecuteExpandCanvas(smart: false))
                 {
                     e.SuppressKeyPress = true;
                     e.Handled = true;
@@ -2008,7 +2008,7 @@ namespace screenzap
                     ReloadFromClipboard();
                     return true;
                 case EditorCommandId.ExpandCanvas:
-                    return ExecuteExpandCanvas();
+                    return ExecuteExpandCanvas(smart: IsCtrlModifierDown());
                 case EditorCommandId.Undo:
                 {
                     CompletePendingDocumentEdits();

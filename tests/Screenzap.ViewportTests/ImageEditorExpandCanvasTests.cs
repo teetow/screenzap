@@ -27,6 +27,52 @@ namespace Screenzap.ViewportTests
             });
         }
 
+        [Fact]
+        public void CanvasShortcutPadsEdgesAndCtrlClickUsesTheSelectedPattern()
+        {
+            StaTest.Run(() =>
+            {
+                using var editor = EditorFixture.WithCanvas(100, 80, g => g.FillRectangle(Brushes.Red, 20, 20, 30, 20));
+                editor.SetSelectionForDiagnostics(new Rectangle(20, 20, 30, 20));
+                editor.TestSetCtrlHeld(true);
+                Assert.True(editor.SurfaceKey(Keys.Control | Keys.Shift | Keys.E));
+                using var padded = editor.CloneBaseBitmapForTests()!;
+                Assert.Equal(new Size(116, 96), padded.Size);
+                Assert.Equal(Color.White.ToArgb(), padded.GetPixel(0, 0).ToArgb());
+                var presenter = (IClipboardDocumentPresenter)editor;
+                Assert.True(presenter.TryExecute(EditorCommandId.Undo));
+                Assert.True(presenter.TryExecute(EditorCommandId.ExpandCanvas));
+                using var patterned = editor.CloneBaseBitmapForTests()!;
+                Assert.Equal(Color.Red.ToArgb(), patterned.GetPixel(0, 0).ToArgb());
+                Assert.Equal(Color.White.ToArgb(), patterned.GetPixel(8, 8).ToArgb());
+            });
+        }
+
+        [Fact]
+        public void ReleasingCtrlBeforeDropExtendsEdgePixelsEvenWithASelection()
+        {
+            StaTest.Run(() =>
+            {
+                using var editor = EditorFixture.WithCanvas(100, 80, g =>
+                {
+                    g.FillRectangle(Brushes.Red, 0, 0, 50, 1);
+                    g.FillRectangle(Brushes.Blue, 50, 0, 50, 1);
+                }, viewportSize: new Size(200, 160));
+                editor.SetSelectionForDiagnostics(new Rectangle(20, 20, 30, 20));
+                var grab = editor.TestImagePixelToClient(new Point(50, 0));
+                var drop = new Point(grab.X, grab.Y - 12);
+                editor.TestSetCtrlHeld(true);
+                editor.SurfacePointer(0, grab, MouseButtons.Left);
+                editor.SurfacePointer(1, drop, MouseButtons.Left);
+                editor.TestSetCtrlHeld(false);
+                editor.SurfacePointer(2, drop, MouseButtons.Left);
+                using var result = editor.CloneBaseBitmapForTests()!;
+                Assert.Equal(92, result.Height);
+                Assert.Equal(Color.Red.ToArgb(), result.GetPixel(49, 0).ToArgb());
+                Assert.Equal(Color.Blue.ToArgb(), result.GetPixel(50, 0).ToArgb());
+            });
+        }
+
         [Theory]
         [InlineData(-1, -1, "SizeNorthwestSoutheast")]
         [InlineData(0, -1, "SizeNorthSouth")]
@@ -36,7 +82,7 @@ namespace Screenzap.ViewportTests
         [InlineData(-1, 1, "SizeNortheastSouthwest")]
         [InlineData(0, 1, "SizeNorthSouth")]
         [InlineData(1, 1, "SizeNorthwestSoutheast")]
-        public void DragCanvasGrip_RepeatsSelectedPixels_AndKeepsContentInPlace(int horizontal, int vertical, string cursor)
+        public void CtrlDragCanvasGrip_RepeatsSelectedPixels_AndKeepsContentInPlace(int horizontal, int vertical, string cursor)
         {
             StaTest.Run(() =>
             {
@@ -60,6 +106,7 @@ namespace Screenzap.ViewportTests
                 editor.SurfacePointer(0, grab, MouseButtons.Left);
                 editor.SurfacePointer(1, drop, MouseButtons.Left);
                 Assert.Equal(before.Size, editor.SurfaceImageSize);
+                editor.TestSetCtrlHeld(true);
                 editor.SurfacePointer(2, drop, MouseButtons.Left);
 
                 int left = horizontal < 0 ? 8 : 0;
@@ -112,7 +159,6 @@ namespace Screenzap.ViewportTests
                     graphics.FillRectangle(Brushes.Blue, 0, 8, 14, 12);
                 }, viewportSize: new Size(200, 160));
                 using var before = editor.CloneBaseBitmapForTests()!;
-                editor.RunCanvasFill = fill => fill(default).GetAwaiter().GetResult();
                 var grab = editor.TestImagePixelToClient(Point.Empty);
                 var drop = new Point(grab.X + dx, grab.Y + dy);
                 editor.TestSetShiftHeld(shift);
@@ -129,12 +175,7 @@ namespace Screenzap.ViewportTests
                 {
                     for (int x = 0; x < after.Width; x++)
                     {
-                        if (y + top < 0)
-                        {
-                            Assert.Equal(255, after.GetPixel(x, y).A);
-                            continue;
-                        }
-                        var expected = before.GetPixel(x + left, y + top);
+                        var expected = before.GetPixel(Math.Clamp(x + left, 0, before.Width - 1), Math.Clamp(y + top, 0, before.Height - 1));
                         Assert.Equal(expected.ToArgb(), after.GetPixel(x, y).ToArgb());
                     }
                 }
@@ -147,8 +188,12 @@ namespace Screenzap.ViewportTests
             });
         }
 
-        [Fact]
-        public void NarrowBandAcrossBrickJointCompletesAlternatingRowsAtWallPitch()
+        [Theory]
+        [InlineData(93, 16)]
+        [InlineData(80, 40)]
+        [InlineData(78, 42)]
+        [InlineData(81, 38)]
+        public void PartialAndCompleteBrickRowsContinueTheStaggerAtWallPitch(int top, int height)
         {
             StaTest.Run(() =>
             {
@@ -161,10 +206,10 @@ namespace Screenzap.ViewportTests
                         for (int x = 8 + row % 2 * 16; x < 160; x += 32)
                             g.FillRectangle(Brushes.Black, x, row * 20, 3, 20);
                     }
-                    g.FillRectangle(Brushes.White, 12, 0, 136, 85);
+                    g.FillRectangle(Brushes.White, 12, 0, 136, 75);
                 }, viewportSize: new Size(400, 320));
-                // Only 8 pixels on each side of the joint, with a 20 pixel course.
-                editor.SetSelectionForDiagnostics(new Rectangle(0, 93, 160, 16));
+                editor.SetSelectionForDiagnostics(new Rectangle(0, top, 160, height));
+                editor.TestSetCtrlHeld(true);
                 var grab = editor.TestImagePixelToClient(new Point(80, 0));
                 var drop = new Point(grab.X, grab.Y - 60);
                 editor.SurfacePointer(0, grab, MouseButtons.Left);
@@ -191,6 +236,7 @@ namespace Screenzap.ViewportTests
                 using var editor = EditorFixture.WithCanvas(160, 100, g => g.Clear(Color.SteelBlue),
                     viewportSize: new Size(320, 240));
                 editor.RunCanvasFill = fill => fill(default).GetAwaiter().GetResult();
+                editor.TestSetCtrlHeld(true);
                 var grab = editor.TestImagePixelToClient(new Point(80, 0));
                 var drop = new Point(grab.X, grab.Y - 32);
                 editor.SurfacePointer(0, grab, MouseButtons.Left);
@@ -299,7 +345,6 @@ namespace Screenzap.ViewportTests
                 using var editor = new screenzap.ImageDocumentEditor();
                 using var source = new Bitmap(100, 60);
                 editor.LoadImage(source);
-                editor.RunCanvasFill = fill => fill(default).GetAwaiter().GetResult();
 
                 editor.TestAddTextAnnotation(new Point(50, 40), "hello");
 
