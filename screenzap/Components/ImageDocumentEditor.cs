@@ -145,20 +145,13 @@ namespace screenzap
             return new Rectangle(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
         }
 
-        /// <summary>
-        /// Applies the user's transparency-checkerboard colors (persisted as ARGB ints) to the
-        /// viewport. Called at construction and again when the setting changes so open editors
-        /// update live.
-        /// </summary>
-        internal void ApplyCheckerboardColorsFromSettings()
-        {
-            if (viewport == null)
-            {
-                return;
-            }
+        internal void ApplyCheckerboardColorsFromSettings() =>
+            SetCheckerboardColors(Properties.Settings.Default.checkerboardLightColorArgb, Properties.Settings.Default.checkerboardDarkColorArgb);
 
-            viewport.CheckerboardLightColor = Color.FromArgb(Properties.Settings.Default.checkerboardLightColorArgb);
-            viewport.CheckerboardDarkColor = Color.FromArgb(Properties.Settings.Default.checkerboardDarkColorArgb);
+        internal void SetCheckerboardColors(int light, int dark)
+        {
+            viewport.CheckerboardLightColor = Color.FromArgb(light);
+            viewport.CheckerboardDarkColor = Color.FromArgb(dark);
         }
 
         private void UpdateReloadIndicator() => hostServices?.SetReloadIndicator?.Invoke(clipboardHasPendingReload);

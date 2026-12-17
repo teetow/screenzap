@@ -18,7 +18,7 @@ public class ArrowRenderingTests
         editor.TestFireMouseMoveAtImagePixel(end, MouseButtons.Left);
         editor.TestFireMouseUpAtImagePixel(end, MouseButtons.Left);
         editor.SurfaceStyle("Width", 16f);
-        editor.SurfaceStyle("Color", Color.Black);
+        editor.TestSetAnnotationColor(Color.Black);
         editor.SurfaceStyle("Arrow", size);
         return editor;
     }

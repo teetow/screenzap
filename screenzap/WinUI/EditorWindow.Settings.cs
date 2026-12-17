@@ -40,12 +40,17 @@ internal sealed partial class EditorWindow
         var light = new ColorPicker { Color = Read(Properties.Settings.Default.checkerboardLightColorArgb), IsAlphaEnabled = false, IsColorSliderVisible = false, IsColorChannelTextInputVisible = false, IsHexInputVisible = true };
         var dark = new ColorPicker { Color = Read(Properties.Settings.Default.checkerboardDarkColorArgb), IsAlphaEnabled = false, IsColorSliderVisible = false, IsColorChannelTextInputVisible = false, IsHexInputVisible = true };
         var tabs = new Pivot(); tabs.Items.Add(new PivotItem { Header = "Light", Content = light }); tabs.Items.Add(new PivotItem { Header = "Dark", Content = dark });
+        int Argb(Color c) => System.Drawing.Color.FromArgb(255, c.R, c.G, c.B).ToArgb();
+        void Preview(ColorPicker sender, ColorChangedEventArgs args) =>
+            editor.SetCheckerboardColors(Argb(light.Color), Argb(dark.Color));
+        light.ColorChanged += Preview;
+        dark.ColorChanged += Preview;
         if (await Dialog("Transparency colors", tabs, "Save").ShowAsync() == ContentDialogResult.Primary)
         {
-            int Argb(Color c) => System.Drawing.Color.FromArgb(255, c.R, c.G, c.B).ToArgb();
             Properties.Settings.Default.checkerboardLightColorArgb = Argb(light.Color);
             Properties.Settings.Default.checkerboardDarkColorArgb = Argb(dark.Color);
-            Properties.Settings.Default.Save(); editor.ApplyCheckerboardColorsFromSettings(); canvas.Invalidate();
+            Properties.Settings.Default.Save();
         }
+        else editor.ApplyCheckerboardColorsFromSettings();
     }
 }

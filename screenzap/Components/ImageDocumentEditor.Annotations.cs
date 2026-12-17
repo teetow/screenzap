@@ -2351,42 +2351,52 @@ namespace screenzap
             annotationShapes.AddRange(updated);
         }
 
-        /// <summary>
-        /// Push one undo step that applies the colour to every selected shape and text
-        /// annotation. Items in the selection that don't have an applicable colour slot
-        /// are silently skipped.
-        /// </summary>
-        private void ApplyColorToSelection(Color color)
+        internal (Action<Color> Preview, Action Commit, Action Cancel) BeginColorEdit(bool outline = false)
         {
-            bool anyShapeChange = selectedShapes.Count > 0;
-            bool anyTextChange = selectedTexts.Count > 0;
-            if (!anyShapeChange && !anyTextChange)
+            bool isText = SurfaceInspectorKind == "Text";
+            var defaultColor = isText ? (outline ? textToolOutlineColor : textToolColor) : ActiveToolDefaultColor;
+            var shapes = selectedShapes.Select(shape => (shape, shape.Color)).ToList();
+            var texts = selectedTexts.Select(text => (text, Color: outline ? text.OutlineColor : text.TextColor)).ToList();
+            var shapesBefore = shapes.Count > 0 && !isText ? CloneAnnotations() : null;
+            var textsBefore = texts.Count > 0 ? CloneTextAnnotations() : null;
+
+            void Apply(Color? preview)
             {
-                return;
+                var color = preview ?? defaultColor;
+                if (isText)
+                {
+                    if (outline) textToolOutlineColor = color;
+                    else textToolColor = color;
+                    foreach (var (text, original) in texts)
+                    {
+                        if (outline) text.OutlineColor = preview ?? original;
+                        else text.TextColor = preview ?? original;
+                    }
+                }
+                else
+                {
+                    ActiveToolDefaultColor = color;
+                    foreach (var (shape, original) in shapes)
+                        shape.Color = preview ?? original;
+                }
+                viewport.Invalidate();
             }
 
-            List<AnnotationShape>? shapesBefore = null;
-            List<TextAnnotation>? textsBefore = null;
-            if (anyShapeChange)
-                shapesBefore = CloneAnnotations();
-            if (anyTextChange)
-                textsBefore = CloneTextAnnotations();
-            foreach (var shape in selectedShapes)
+            void Commit()
             {
-                shape.Color = color;
+                if (isText)
+                {
+                    if (textsBefore != null)
+                        PushTextUndoStep(textsBefore, CloneTextAnnotations());
+                    SaveTextToolSettings();
+                }
+                else if (shapesBefore != null)
+                {
+                    PushUndoStep(Rectangle.Empty, null, null, Selection, Selection, false, shapesBefore, CloneAnnotations());
+                }
             }
 
-            foreach (var text in selectedTexts)
-            {
-                text.TextColor = color;
-            }
-
-            // Push as a single combined undo step so a single Ctrl+Z reverts the whole
-            // multi-target colour change.
-            var shapesAfter = anyShapeChange ? CloneAnnotations() : null;
-            var textsAfter = anyTextChange ? CloneTextAnnotations() : null;
-            PushUndoStep(Rectangle.Empty, null, null, Selection, Selection, false, shapesBefore, shapesAfter, textsBefore, textsAfter);
-            viewport?.Invalidate();
+            return (color => Apply(color), Commit, () => Apply(null));
         }
 
         /// <summary>

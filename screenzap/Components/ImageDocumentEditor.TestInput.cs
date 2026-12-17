@@ -198,27 +198,11 @@ namespace screenzap
             }
         }
 
-        /// <summary>Apply a color to all selected shapes + texts via the same path the color picker uses.</summary>
-        internal void TestApplyColorToSelection(Color color)
-        {
-            annotationColor = color;
-            ApplyColorToSelection(color);
-        }
-
-        /// <summary>
-        /// Apply a color to the selected annotation through the same code path the picker uses,
-        /// updating both the selection and the tool default. Skips opening a real ColorDialog.
-        /// </summary>
         internal void TestSetAnnotationColor(Color color)
         {
-            annotationColor = color;
-            if (selectedAnnotation != null)
-            {
-                annotationSnapshotBeforeEdit = CloneAnnotations();
-                selectedAnnotation.Color = color;
-                CommitAnnotationUndo();
-                viewport?.Invalidate();
-            }
+            var edit = BeginColorEdit();
+            edit.Preview(color);
+            edit.Commit();
         }
 
         internal void TestSetAnnotationLineThickness(float thickness) => SurfaceStyle("Width", thickness);

@@ -17,7 +17,7 @@ public class ArrowInteractionTests
         editor.SurfaceSetZoom((decimal)zoom);
         ((IClipboardDocumentPresenter)editor).TryExecute(EditorCommandId.ArrowTool);
         editor.SurfaceStyle("Width", 16f);
-        editor.SurfaceStyle("Color", Color.Black);
+        editor.TestSetAnnotationColor(Color.Black);
         editor.SurfaceStyle("Arrow", scale);
         Gesture(editor, new Point(80, 200), new Point(480, 200));
         return editor;

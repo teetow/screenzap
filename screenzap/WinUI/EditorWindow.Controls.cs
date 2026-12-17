@@ -95,14 +95,53 @@ internal sealed partial class EditorWindow
             inspectorNumbers[label] = box;
             Field(label, box);
         }
-        void ColorField(string label, System.Drawing.Color color, string property)
+        void ColorField(string label, System.Drawing.Color color, bool outline = false)
         {
             var picker = new ColorPicker { Color = Color.FromArgb(color.A, color.R, color.G, color.B), IsAlphaEnabled = true, IsColorSliderVisible = true, IsColorChannelTextInputVisible = true, IsHexInputVisible = true, MinWidth = 200 };
             var flyout = new Flyout { Content = picker };
-            var button = new Button { Style = ChromeButtonStyle, Content = $"#{color.R:X2}{color.G:X2}{color.B:X2}", HorizontalAlignment = HorizontalAlignment.Stretch, Background = new SolidColorBrush(Color.FromArgb(color.A, color.R, color.G, color.B)), Flyout = flyout };
-            button.Foreground = new SolidColorBrush(color.GetBrightness() > .6 ? Colors.Black : Colors.White);
-            flyout.Opening += (_, _) => editor.SurfaceSuspendText();
-            flyout.Closed += (_, _) => { var c = picker.Color; editor.SurfaceStyle(property, System.Drawing.Color.FromArgb(c.A, c.R, c.G, c.B)); inspectorKey = ""; RefreshState(); };
+            var button = new Button { Style = ChromeButtonStyle, HorizontalAlignment = HorizontalAlignment.Stretch, Flyout = flyout };
+            void ShowColor(System.Drawing.Color value)
+            {
+                button.Content = $"#{value.R:X2}{value.G:X2}{value.B:X2}";
+                button.Background = new SolidColorBrush(picker.Color);
+                button.Foreground = new SolidColorBrush(value.GetBrightness() > .6 ? Colors.Black : Colors.White);
+            }
+            ShowColor(color);
+            (Action<System.Drawing.Color> Preview, Action Commit, Action Cancel)? edit = null;
+            var original = picker.Color;
+            bool canceled = false;
+            flyout.Opening += (_, _) =>
+            {
+                editor.SurfaceSuspendText();
+                original = picker.Color;
+                canceled = false;
+            };
+            picker.PreviewKeyDown += (_, args) =>
+            {
+                if (args.Key != Windows.System.VirtualKey.Escape) return;
+                args.Handled = true;
+                canceled = true;
+                flyout.Hide();
+            };
+            picker.ColorChanged += (_, args) =>
+            {
+                var c = args.NewColor;
+                var value = System.Drawing.Color.FromArgb(c.A, c.R, c.G, c.B);
+                ShowColor(value);
+                if (canceled) return;
+                edit ??= editor.BeginColorEdit(outline);
+                edit.Value.Preview(value);
+            };
+            flyout.Closed += (_, _) =>
+            {
+                if (canceled)
+                {
+                    edit?.Cancel();
+                    picker.Color = original;
+                }
+                else edit?.Commit();
+                edit = null;
+            };
             Field(label, button);
         }
         switch (kind)
@@ -114,7 +153,7 @@ internal sealed partial class EditorWindow
             case "Arrow":
             case "Rectangle":
             case "Highlighter":
-                ColorField("Color", editor.SurfaceColor, "Color");
+                ColorField("Color", editor.SurfaceColor);
                 Number("Width", editor.SurfaceWidth, 1, 200, value => editor.SurfaceStyle("Width", value));
                 if (kind == "Arrow")
                 {
@@ -138,9 +177,9 @@ internal sealed partial class EditorWindow
                 style.SelectedIndex = (int)editor.SurfaceFontStyle & 3;
                 style.SelectionChanged += (_, _) => editor.SurfaceStyle("Style", (System.Drawing.FontStyle)style.SelectedIndex);
                 Field("Style", style);
-                ColorField("Text color", editor.SurfaceColor, "Color");
+                ColorField("Text color", editor.SurfaceColor);
                 Number("Outline width", editor.SurfaceOutline, 0, 20, value => editor.SurfaceStyle("Outline", value));
-                ColorField("Outline color", editor.SurfaceOutlineColor, "OutlineColor");
+                ColorField("Outline color", editor.SurfaceOutlineColor, outline: true);
                 break;
             case "Straighten":
                 inspector.Children.Add(new TextBlock { Text = "Drag a rectangle, then adjust the four corners. Middle-drag to pan.", TextWrapping = TextWrapping.Wrap, Opacity = .8 });

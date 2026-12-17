@@ -137,7 +137,7 @@ namespace Screenzap.ViewportTests
                 editor.TestShiftClickAtImagePixel(new Point(85, 67));
                 Assert.Equal(2, editor.TestSelectedShapeCount);
 
-                editor.TestApplyColorToSelection(Color.Blue);
+                editor.TestSetAnnotationColor(Color.Blue);
 
                 foreach (var shape in editor.TestSelectedShapes)
                 {
@@ -256,7 +256,7 @@ namespace Screenzap.ViewportTests
                 editor.TestFireMouseUpAtImagePixel(new Point(35, 30), MouseButtons.Left);
                 editor.TestShiftClickAtImagePixel(new Point(85, 67));
 
-                editor.TestApplyColorToSelection(Color.Blue);
+                editor.TestSetAnnotationColor(Color.Blue);
                 foreach (var s in editor.TestSelectedShapes)
                     Assert.Equal(Color.Blue.ToArgb(), s.Color.ToArgb());
 

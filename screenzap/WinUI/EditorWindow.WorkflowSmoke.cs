@@ -12,6 +12,12 @@ namespace screenzap.WinUI;
 
 internal sealed partial class EditorWindow
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint GetFocus();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool PostMessage(nint hwnd, uint message, nuint key, nint data);
+
     internal async Task VerifyHistoryWorkflowAsync()
     {
         try
@@ -64,6 +70,46 @@ internal sealed partial class EditorWindow
                     throw new InvalidOperationException("Undo did not restore the background.");
             }
             Console.WriteLine("PASS: WinUI background removal and undo.");
+
+            Invoke(commandButtons[EditorCommandId.RectangleTool]);
+            await WaitForUi(() => inspectorKey == "Rectangle", "Rectangle inspector did not open.");
+            editor.TestFireMouseDownAtImagePixel(new(100, 100), MouseButtons.Left);
+            editor.TestFireMouseMoveAtImagePixel(new(300, 250), MouseButtons.Left);
+            editor.TestFireMouseUpAtImagePixel(new(300, 250), MouseButtons.Left);
+            RefreshState();
+            var originalColor = editor.TestSelectedAnnotation!.Color;
+            var swatch = inspector.Children.OfType<Microsoft.UI.Xaml.Controls.StackPanel>()
+                .SelectMany(panel => panel.Children.OfType<Button>()).Single(button => button.Flyout != null);
+            var flyout = (Microsoft.UI.Xaml.Controls.Flyout)swatch.Flyout;
+            var picker = (Microsoft.UI.Xaml.Controls.ColorPicker)flyout.Content;
+            flyout.ShowAt(swatch);
+            await WaitForUi(() => picker.IsLoaded, "Color picker did not open.");
+            picker.Color = Microsoft.UI.Colors.Blue;
+            picker.Color = Microsoft.UI.Colors.Lime;
+            await WaitForUi(() => picker.IsLoaded && editor.TestSelectedAnnotation?.Color.ToArgb() == System.Drawing.Color.Lime.ToArgb()
+                && swatch.Content as string == "#00FF00", "Color did not update with the picker open.");
+            flyout.Hide();
+            await WaitForUi(() => !picker.IsLoaded, "Color picker did not close.");
+            flyout.ShowAt(swatch);
+            await WaitForUi(() => picker.IsLoaded && flyout.IsOpen, "Color picker did not reopen.");
+            picker.Color = Microsoft.UI.Colors.Red;
+            await WaitForUi(() => editor.TestSelectedAnnotation?.Color.ToArgb() == System.Drawing.Color.Red.ToArgb(),
+                "Second preview did not apply.");
+            await WaitForUi(() => Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(picker.XamlRoot)
+                is Microsoft.UI.Xaml.Controls.Primitives.ColorSpectrum, "Color spectrum did not receive focus.");
+            var focus = GetFocus();
+            if (focus == 0 || !PostMessage(focus, 0x0100, (nuint)Keys.Escape, 1))
+                throw new InvalidOperationException("Could not send Escape to the isolated picker.");
+            await WaitForUi(() => !picker.IsLoaded && picker.Color == Microsoft.UI.Colors.Lime &&
+                swatch.Content as string == "#00FF00" && editor.TestSelectedAnnotation?.Color.ToArgb() == System.Drawing.Color.Lime.ToArgb()
+                && editor.TestAnnotationColorDefault.ToArgb() == System.Drawing.Color.Lime.ToArgb(), "Escape did not restore the color.");
+            Invoke(commandButtons[EditorCommandId.Undo]);
+            await WaitForUi(() => editor.TestAnnotationShapes.Single().Color.ToArgb() == originalColor.ToArgb(),
+                "One undo did not restore the original color.");
+            Invoke(commandButtons[EditorCommandId.Undo]);
+            await WaitForUi(() => editor.TestAnnotationShapeCount == 0, "Rectangle did not undo.");
+            Invoke(commandButtons[EditorCommandId.SelectMoveTool]);
+            Console.WriteLine("PASS: Live color preview, Escape cancellation and single-step undo.");
 
             Invoke(commandButtons[EditorCommandId.ExpandCanvas]);
             await WaitForSize(976, 616);

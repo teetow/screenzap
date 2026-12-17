@@ -292,7 +292,7 @@ namespace Screenzap.ViewportTests
             {
                 using var editor = PrepareEditor();
                 editor.TestToggleHighlighterTool();
-                editor.TestApplyColorToSelection(Color.Yellow); // set the tool default color
+                editor.TestSetAnnotationColor(Color.Yellow); // set the tool default color
                 editor.TestSetHighlighterThickness(24f);
                 editor.TestDrawHighlighterStroke(SampleStroke());
 
@@ -330,7 +330,7 @@ namespace Screenzap.ViewportTests
             {
                 using var editor = PrepareEditor();
                 editor.TestToggleHighlighterTool();
-                editor.TestApplyColorToSelection(Color.Yellow);
+                editor.TestSetAnnotationColor(Color.Yellow);
                 editor.TestSetHighlighterThickness(24f);
                 editor.TestDrawHighlighterStroke(SampleStroke());
 

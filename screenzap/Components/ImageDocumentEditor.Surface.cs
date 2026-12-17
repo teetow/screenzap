@@ -214,11 +214,9 @@ public partial class ImageDocumentEditor
         {
             bool unchanged = property switch
             {
-                "Color" => value.Equals(SurfaceColor),
                 "Font" => value.Equals(SurfaceFont),
                 "Size" => value.Equals(SurfaceFontSize),
                 "Outline" => value.Equals(SurfaceOutline),
-                "OutlineColor" => value.Equals(SurfaceOutlineColor),
                 "Style" => value.Equals(SurfaceFontStyle),
                 _ => false
             };
@@ -229,9 +227,6 @@ public partial class ImageDocumentEditor
             {
                 switch (property)
                 {
-                    case "Color":
-                        text.TextColor = (Color)value;
-                        break;
                     case "Font":
                         text.FontFamily = (string)value;
                         break;
@@ -241,9 +236,6 @@ public partial class ImageDocumentEditor
                     case "Outline":
                         text.OutlineThickness = (float)value;
                         break;
-                    case "OutlineColor":
-                        text.OutlineColor = (Color)value;
-                        break;
                     case "Style":
                         text.FontStyle = (FontStyle)value;
                         break;
@@ -252,9 +244,6 @@ public partial class ImageDocumentEditor
 
             switch (property)
             {
-                case "Color":
-                    textToolColor = (Color)value;
-                    break;
                 case "Font":
                     textToolFontFamily = (string)value;
                     textToolFontVariant = null;
@@ -264,9 +253,6 @@ public partial class ImageDocumentEditor
                     break;
                 case "Outline":
                     textToolOutlineThickness = (float)value;
-                    break;
-                case "OutlineColor":
-                    textToolOutlineColor = (Color)value;
                     break;
                 case "Style":
                     textToolFontStyle = (FontStyle)value;
@@ -281,10 +267,6 @@ public partial class ImageDocumentEditor
         {
             switch (property)
             {
-                case "Color":
-                    ActiveToolDefaultColor = (Color)value;
-                    ApplyColorToSelection((Color)value);
-                    break;
                 case "Width":
                     if (SurfaceInspectorKind == "Highlighter")
                     {
