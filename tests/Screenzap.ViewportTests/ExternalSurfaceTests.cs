@@ -3,12 +3,37 @@ using System.Windows.Forms;
 using screenzap;
 using screenzap.Components;
 using screenzap.Components.Shared;
+using screenzap.WinUI;
 using Xunit;
 
 namespace Screenzap.ViewportTests;
 
 public class ExternalSurfaceTests
 {
+    [Fact]
+    public void SelectionStatusShowsCoordinatesAndDimensions()
+    {
+        Assert.Equal(
+            "Selection (40, 30)   ·   80 × 60 px",
+            EditorWindow.FormatSelectionStatus(new Rectangle(40, 30, 80, 60)));
+        Assert.Equal(string.Empty, EditorWindow.FormatSelectionStatus(Rectangle.Empty));
+    }
+
+    [Fact]
+    public void SurfaceSelectionReportsRubberBandBeforeMouseUp()
+    {
+        StaTest.Run(() =>
+        {
+            using var editor = EditorFixture.WithCanvas(200, 100);
+            editor.ResizeSurface(new Size(400, 300));
+
+            editor.TestFireMouseDownAtImagePixel(new Point(20, 15), MouseButtons.Left);
+            editor.TestFireMouseMoveAtImagePixel(new Point(80, 55), MouseButtons.Left);
+
+            Assert.Equal(new Rectangle(20, 15, 60, 40), editor.SurfaceSelection);
+        });
+    }
+
     [Fact]
     public void NativeSurfaceCommitKeepsViewAndUndoAndUsesExternalActivation()
     {

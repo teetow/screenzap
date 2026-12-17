@@ -397,7 +397,9 @@ public partial class ImageDocumentEditor
         }
     }
 
-    internal Rectangle SurfaceSelection => Selection;
+    internal Rectangle SurfaceSelection => isDrawingRubberBand
+        ? ClampToImage(GetNormalizedRect(MouseInPixel, MouseOutPixel))
+        : Selection;
 
     internal bool SurfaceSaveAs(string path) => SaveImageAs(path);
     internal bool SurfaceReloadConfirmed() => TryReloadImageFromClipboard();

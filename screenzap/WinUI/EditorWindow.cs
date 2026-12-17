@@ -39,7 +39,8 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
     private readonly StackPanel inspector = new() { Spacing = 16, Padding = new Thickness(20) };
     private readonly StackPanel filmstrip = new() { Orientation = Orientation.Horizontal, Spacing = 8, Padding = new Thickness(12, 6, 12, 10) };
     private readonly TextBlock documentTitle = new() { Text = "Clipboard image", VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
-    private readonly TextBlock status = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Opacity = .7 };
+    private readonly TextBlock status = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Opacity = .7, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock selectionStatus = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Opacity = .85, Visibility = Visibility.Collapsed };
     private TextBlock? backgroundToolStatus;
     private readonly TextBlock zoomLabel = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
     private readonly Dictionary<EditorCommandId, Button> commandButtons = new();
@@ -126,7 +127,14 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         canvas.Loaded += (_, _) => { if (root.XamlRoot != null) root.XamlRoot.Changed += (_, _) => { if (root.XamlRoot.RasterizationScale != scale) ResizeCanvas(); }; ResizeCanvas(); editor.SurfaceSetZoom(1); Execute(EditorCommandId.FitImageToView); RefreshState(); };
         canvas.LostFocus += (_, _) => editor.SurfaceSuspendText();
         canvas.PointerPressed += PointerPressed;
-        canvas.PointerMoved += (_, e) => { var p = e.GetCurrentPoint(canvas); lastPointerPoint = CanvasPoint(p.Position); editor.SurfaceModifiers(KeyData(VirtualKey.None)); editor.SurfacePointer(1, lastPointerPoint, MouseButton(p.Properties)); e.Handled = true; };
+        canvas.PointerMoved += (_, e) =>
+        {
+            var p = e.GetCurrentPoint(canvas); lastPointerPoint = CanvasPoint(p.Position);
+            editor.SurfaceModifiers(KeyData(VirtualKey.None));
+            editor.SurfacePointer(1, lastPointerPoint, MouseButton(p.Properties));
+            RefreshStatus();
+            e.Handled = true;
+        };
         canvas.PointerExited += (_, _) => { if (!capturedPointer.HasValue) editor.SurfacePointerExit(); };
         canvas.PointerReleased += (_, e) =>
         {
@@ -137,6 +145,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
             editor.SurfaceModifiers(KeyData(VirtualKey.None));
             editor.SurfacePointer(1, lastPointerPoint, capturedButton);
             editor.SurfacePointer(2, lastPointerPoint, capturedButton);
+            RefreshStatus();
             capturedPointer = null; canvas.ReleasePointerCapture(e.Pointer); e.Handled = true;
         };
         canvas.PointerCaptureLost += (_, _) => { if (capturedPointer.HasValue) { editor.SurfacePointerCaptureLost(lastPointerPoint, capturedButton); capturedPointer = null; } };
@@ -349,6 +358,7 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         bar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         Place(bar, status, 0);
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        controls.Children.Add(selectionStatus);
         controls.Children.Add(PlainButton("\uE8A4", "Show or hide history", ToggleHistory));
         controls.Children.Add(zoomLabel);
         controls.Children.Add(PlainButton("\uE71F", "Zoom out", () => editor.SurfaceSetZoom(Math.Max(.01m, editor.SurfaceZoom / 1.25m))));
@@ -386,18 +396,30 @@ internal sealed partial class EditorWindow : Microsoft.UI.Xaml.Window
         if (useHistoryClipboardButton != null) useHistoryClipboardButton.IsEnabled = item != null;
         RefreshHistorySelection();
         canvas.SetCursor(Enum.Parse<Microsoft.UI.Input.InputSystemCursorShape>(editor.SurfaceCursor));
-        var size = editor.SurfaceImageSize;
         if (toolApplyButton != null) toolApplyButton.IsEnabled = editor.SurfaceCanApply;
         if (backgroundToolStatus != null) backgroundToolStatus.Text = editor.SurfaceBackgroundStatus;
-        status.Text = notification != null && DateTime.UtcNow < notificationUntil ? notification
-            : item == null ? host.CurrentStatusText ?? "Drop, import, or copy an image to begin"
-            : $"{size.Width} × {size.Height} px   ·   {host.CurrentStatusText}";
+        RefreshStatus();
         zoomLabel.Text = $"{editor.SurfaceZoom * 100:0.#}%";
         var key = editor.SurfaceInspectorKind;
         if (key != inspectorKey) { inspectorKey = key; BuildInspector(key); }
         RefreshInspectorValues(key);
         if (historyDirty && !nativeDragInProgress) { historyDirty = false; SynchronizeHistory(); }
     }
+    private void RefreshStatus()
+    {
+        if (shuttingDown || IsGifViewOpen) return;
+        var item = host.HistoryStore.ActiveItem;
+        var size = editor.SurfaceImageSize;
+        var statusText = notification != null && DateTime.UtcNow < notificationUntil ? notification
+            : item == null ? host.CurrentStatusText ?? "Drop, import, or copy an image to begin"
+            : $"{size.Width} × {size.Height} px   ·   {host.CurrentStatusText}";
+        status.Text = statusText;
+        ToolTipService.SetToolTip(status, status.Text);
+        selectionStatus.Text = FormatSelectionStatus(editor.SurfaceSelection);
+        selectionStatus.Visibility = string.IsNullOrEmpty(selectionStatus.Text) ? Visibility.Collapsed : Visibility.Visible;
+    }
+    internal static string FormatSelectionStatus(Rectangle selection) =>
+        selection.IsEmpty ? string.Empty : $"Selection ({selection.X}, {selection.Y})   ·   {selection.Width} × {selection.Height} px";
     private void RefreshInspectorValues(string kind)
     {
         // Canvas drags and aspect-locked resizing change these values outside the inspector.
